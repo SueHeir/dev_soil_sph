@@ -19,6 +19,13 @@ validation/run.sh            # builds + runs only the validation examples; non-z
 `validation/manifest.toml` is the declarative source of truth for membership
 (validations vs. demos) and the reference for each check.
 
+The DIRT-format evidence ledger derived from this set lives in
+[`../examples/VALIDATION.md`](../examples/VALIDATION.md) (scientific validation
+only: evidence tier, reference, pass band, current result, and where each check
+is weak) and [`../examples/VERIFICATION.md`](../examples/VERIFICATION.md)
+(convergence, reproducibility, MPI, API contracts, CI). Read those for the
+ranked list of physics this repo implements but does not validate.
+
 ---
 
 ## What counts as "validation" here
