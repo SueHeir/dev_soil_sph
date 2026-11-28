@@ -35,6 +35,8 @@ Start here:
 | [`docs/dem-campaign.md`](docs/dem-campaign.md) | DEM calibration/validation campaign spec. |
 | [`docs/dem-campaign-dirt.md`](docs/dem-campaign-dirt.md) | Mapping the campaign onto DIRT/LAMMPS capabilities. |
 | [`docs/dem-lebc-kt-spec.md`](docs/dem-lebc-kt-spec.md) | LEBC rheometer and kinetic-theory validation brief. |
+| [`examples/VALIDATION.md`](examples/VALIDATION.md) | Scientific validation ledger: evidence tier, reference, pass band, current result, and where each check is weak. |
+| [`examples/VERIFICATION.md`](examples/VERIFICATION.md) | Numerical and software verification: convergence, reproducibility, MPI, API contracts, CI. |
 | [`validation/README.md`](validation/README.md) | Skeptic-facing validation status and caveats. |
 
 ## Validation Status
