@@ -79,10 +79,30 @@ source ~/projects/.build-env
 $BENCH_PYTHON examples/column_collapse/mpi_invariance.py
 ```
 
-Measured on `Elizabeths-Mac-Mini-2` (`arm64`): `n_fluid = 300`, `runout_n = 2.50`,
-`height_n = 0.99`, `front_reach = 0.087100 m`, `h_max = 0.024800 m` match with
-`0.000e+00 m` difference across 1, 2, and 4 ranks, while `profile_Linf = 1.000e-05 m`
-(1 ULP of `{:.5}` CSV rounding) and `max_speed` diff `1.2e-4`–`1.6e-4 m/s`
-exceed the tight `1e-6 m` / `1e-4` rel tolerances at lower AV (`AV_ALPHA = 0.10`)
-due to floating-point neighbor summation-order sensitivity. Summary CSV:
+Measured on `mini-1` (`aarch64-apple-darwin`): **PASS** across 1, 2, and 4
+ranks with **`0.000e+00`** difference on `profile_Linf`, `front_reach`,
+`h_max`, `max_speed`, and `max_t` (`n_fluid = 300`, `runout_n = 2.50`,
+`height_n = 1.01`, `front_reach = 0.086200 m`, `h_max = 0.025300 m`). Fixed by
+moving `sph_conduction` before `sph_integrate_density` (so local and ghost
+neighbors read the same step-start `ρ^n`) and using allocation-free register
+Neumaier compensated summation across all four SPH gather passes. Summary CSV:
 `plots/column_collapse_mpi_invariance.csv`.
+
+## Follow-up physics ablations on `a=1` deposit height
+
+Nine controlled ablations on `mini-1` (`aarch64-apple-darwin`) investigated the
+`0.05 L0` height shortfall at `a=1` (`0.70` vs `[0.75, 1.25]`):
+- **Marrone et al. (2011) gradient-consistent δ-SPH (`DELTA_SPH = 0.10`)** using
+  Bonet–Lok renormalized `⟨∇ρ_eff⟩^L` preserves sloped granular heaps and lifts
+  `hydrostatic_column` `dp/dz` ratio from `0.821` to `0.9834`, while keeping
+  `a=1` at `0.70` (`0.71` at 15-layer resolution `H0 = L0 = 0.075 m`, ruling out
+  resolution).
+- **Bonet–Lok `B_i⁻¹` on `velgrad`, `dρ/dt`, or deviatoric `∇·s`**, **Balsara
+  (1995) AV switch**, **`ρ >= ρ_c` floor**, and **higher `AV_ALPHA` (`0.18–0.30`)**:
+  every mechanism that lifts `a=1` height into `[0.75, 1.25]` (`0.75–0.77`)
+  simultaneously brakes `a=2` (`2.10–2.30` vs `[2.40, 3.60]`) and `a=3`
+  (`3.50–3.90` vs `[3.95, 4.78]`) or over-runs `a=6` (`8.30–8.70`).
+- **Static vs driven boundary separation** (`is_boundary = 1.0` static floor
+  using Adami extrapolation vs `2.0` driven rigid plate keeping continuity
+  density + constitutive stress) restored `footpad/sweep.py` to **PASS**
+  (`n = 1.460`, `R² = 0.914`, `rise = 1475.7 Pa`, zero-g rejected).

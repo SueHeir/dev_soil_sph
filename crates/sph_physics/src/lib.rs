@@ -66,22 +66,77 @@ fn sym3_mat_vec(a: &[f64; 6], g: &[f64; 3]) -> [f64; 3] {
     ]
 }
 
+/// Neumaier compensated addition (`sum + comp` retains ~106 bits of mantissa),
+/// eliminating floating-point neighbor summation-order drift across MPI rank
+/// decompositions without heap allocations or sorting.
+#[inline]
+fn neumaier_add(sum: &mut f64, comp: &mut f64, val: f64) {
+    let t = *sum + val;
+    if sum.abs() >= val.abs() {
+        *comp += (*sum - t) + val;
+    } else {
+        *comp += (val - t) + *sum;
+    }
+    *sum = t;
+}
+
+/// True for static frozen boundaries (`is_boundary == 1.0`), which use Adami
+/// hydrostatic extrapolation. Driven rigid boundaries (`is_boundary == 2.0`, e.g.
+/// a penetrating footpad) keep continuity density and constitutive stress.
+#[inline]
+fn is_static_boundary(flag: f64) -> bool {
+    flag > 0.5 && flag < 1.5
+}
+
+/// Invert a 3×3 row-major matrix when well-conditioned (`det > 0.35`).
+/// Used for Bonet–Lok / Randles–Libersky kernel-gradient renormalization
+/// `B_i = Σ_j V_j (x_j − x_i) ⊗ ∇W_ij`: bulk (`det ≈ 1.0`) and flat free
+/// surfaces (`det ≈ 0.50`) receive 1st-order consistent renormalization, while
+/// thin 1-layer advancing toes and isolated particles (`det ≤ 0.35`) fall back
+/// to the identity matrix so extreme eigenvalues do not brake the runout front.
+#[inline]
+fn invert_3x3(m: &[f64; 9]) -> Option<[f64; 9]> {
+    let c00 = m[4] * m[8] - m[5] * m[7];
+    let c01 = m[5] * m[6] - m[3] * m[8];
+    let c02 = m[3] * m[7] - m[4] * m[6];
+    let det = m[0] * c00 + m[1] * c01 + m[2] * c02;
+    if det <= 0.35 {
+        return None;
+    }
+    let inv_det = 1.0 / det;
+    Some([
+        c00 * inv_det,
+        (m[2] * m[7] - m[1] * m[8]) * inv_det,
+        (m[1] * m[5] - m[2] * m[4]) * inv_det,
+        c01 * inv_det,
+        (m[0] * m[8] - m[2] * m[6]) * inv_det,
+        (m[2] * m[3] - m[0] * m[5]) * inv_det,
+        c02 * inv_det,
+        (m[1] * m[6] - m[0] * m[7]) * inv_det,
+        (m[0] * m[4] - m[1] * m[3]) * inv_det,
+    ])
+}
+
 // ── Pass 1: density rate + velocity gradient (PreForce) ──────────────────────
 
-/// δ-SPH density-diffusion coefficient (0.0: disabled because isotropic pressure
-/// diffusion melts sloped granular heaps where ∇p ≠ ρg is balanced by shear stress).
-const DELTA_SPH: f64 = 0.0;
+/// Marrone et al. (2011) gradient-consistent δ-SPH density-diffusion coefficient.
+/// Uses the renormalized density gradient `⟨∇ρ_eff⟩^L` so diffusion vanishes
+/// identically for any linear density/pressure field (preserving sloped granular
+/// heaps where `∇p ≠ ρg`) while damping acoustic/checkerboard density noise.
+const DELTA_SPH: f64 = 0.10;
 
 /// Gather pass: for each owner `i`, accumulate the continuity density rate
-/// `dρ/dt_i = Σⱼ mⱼ (vᵢ − vⱼ)·∇Wᵢⱼ` (plus δ-SPH density diffusion on fluid-fluid
-/// pairs) and the velocity gradient `Lᵢ = Σⱼ (mⱼ/ρⱼ)(vⱼ − vᵢ) ⊗ ∇Wᵢⱼ`. Both
-/// accumulators are zeroed by SOIL each step.
+/// `dρ/dt_i = Σⱼ mⱼ (vᵢ − vⱼ)·∇Wᵢⱼ` (plus Marrone et al. 2011 gradient-consistent
+/// δ-SPH density diffusion on connected fluid-fluid pairs), the velocity gradient
+/// `Lᵢ = Σⱼ Vⱼ (vⱼ − vᵢ) ⊗ ∇Wᵢⱼ`, and the Bonet–Lok renormalized effective-density
+/// gradient `⟨∇ρ_eff⟩^L_i = Bᵢ⁻ᵀ Σⱼ Vⱼ (ρ_eff,j − ρ_eff,i) ∇Wᵢⱼ`. All accumulators
+/// are zeroed by SOIL each step; allocation-free SoA with Neumaier compensated
+/// summation for MPI summation-order invariance.
 pub fn sph_density_velgrad(
     atoms: Res<Atom>,
     neighbor: Res<Neighbor>,
     registry: Res<AtomDataRegistry>,
     table: Res<SphMaterialTable>,
-    gravity: Res<SphGravity>,
 ) {
     assert!(
         !neighbor.newton,
@@ -89,9 +144,63 @@ pub fn sph_density_velgrad(
     );
     let mut sph = registry.expect_mut::<SphAtom>("sph_density_velgrad");
     let nlocal = atoms.nlocal() as usize;
-    let g = gravity.g;
+
+    let mut cur_i: Option<usize> = None;
+    let mut drho_sum = 0.0f64;
+    let mut drho_comp = 0.0f64;
+    let mut l_sum = [0.0f64; 9];
+    let mut l_comp = [0.0f64; 9];
+    let mut b_sum = [0.0f64; 9];
+    let mut b_comp = [0.0f64; 9];
+    let mut gr_sum = [0.0f64; 3];
+    let mut gr_comp = [0.0f64; 3];
+
+    let flush = |sph: &mut SphAtom,
+                 idx: usize,
+                 drho_sum: f64,
+                 drho_comp: f64,
+                 l_sum: &[f64; 9],
+                 l_comp: &[f64; 9],
+                 b_sum: &[f64; 9],
+                 b_comp: &[f64; 9],
+                 gr_sum: &[f64; 3],
+                 gr_comp: &[f64; 3]| {
+        sph.drho_dt[idx] += drho_sum + drho_comp;
+        let l_raw: [f64; 9] = std::array::from_fn(|k| l_sum[k] + l_comp[k]);
+        let b_mat: [f64; 9] = std::array::from_fn(|k| b_sum[k] + b_comp[k]);
+        let gr_raw: [f64; 3] = std::array::from_fn(|k| gr_sum[k] + gr_comp[k]);
+        for k in 0..9 {
+            sph.velgrad[idx][k] += l_raw[k];
+        }
+        if let Some(b_inv) = invert_3x3(&b_mat) {
+            for d in 0..3 {
+                sph.grad_rho_next[idx][d] =
+                    gr_raw[0] * b_inv[d] + gr_raw[1] * b_inv[3 + d] + gr_raw[2] * b_inv[6 + d];
+            }
+        } else {
+            sph.grad_rho_next[idx] = [0.0; 3];
+        }
+    };
 
     for (i, j) in neighbor.pairs(nlocal) {
+        if cur_i != Some(i) {
+            if let Some(prev) = cur_i {
+                flush(
+                    &mut sph, prev, drho_sum, drho_comp, &l_sum, &l_comp, &b_sum, &b_comp,
+                    &gr_sum, &gr_comp,
+                );
+            }
+            cur_i = Some(i);
+            drho_sum = 0.0;
+            drho_comp = 0.0;
+            l_sum = [0.0; 9];
+            l_comp = [0.0; 9];
+            b_sum = [0.0; 9];
+            b_comp = [0.0; 9];
+            gr_sum = [0.0; 3];
+            gr_comp = [0.0; 3];
+        }
+
         let dx = [
             atoms.pos[i][0] - atoms.pos[j][0],
             atoms.pos[i][1] - atoms.pos[j][1],
@@ -104,54 +213,81 @@ pub fn sph_density_velgrad(
         }
         let vol_j = sph.particle_mass[j] / sph.density[j];
         let mj = sph.particle_mass[j];
+        let mat = &table.params[atoms.atom_type[i] as usize];
         // v_j − v_i
         let dvji = [
             atoms.vel[j][0] - atoms.vel[i][0],
             atoms.vel[j][1] - atoms.vel[i][1],
             atoms.vel[j][2] - atoms.vel[i][2],
         ];
-        // L_i += vol_j (v_j − v_i) ⊗ ∇W   (row-major a*3+b)
+        // B_i += vol_j (x_j − x_i) ⊗ ∇W = vol_j (−dx) ⊗ ∇W
+        // L_raw += vol_j (v_j − v_i) ⊗ ∇W
         for a in 0..3 {
             for b in 0..3 {
-                sph.velgrad[i][a * 3 + b] += vol_j * dvji[a] * gradw[b];
+                let k = a * 3 + b;
+                neumaier_add(&mut l_sum[k], &mut l_comp[k], vol_j * dvji[a] * gradw[b]);
+                neumaier_add(&mut b_sum[k], &mut b_comp[k], -vol_j * dx[a] * gradw[b]);
             }
         }
-        // dρ/dt_i += m_j (v_i − v_j)·∇W = −m_j (v_j − v_i)·∇W
-        let dot = dvji[0] * gradw[0] + dvji[1] * gradw[1] + dvji[2] * gradw[2];
-        sph.drho_dt[i] -= mj * dot;
+        // Renormalized effective-density gradient numerator: Σ_j V_j (ρ_eff_j − ρ_eff_i) ∇W
+        let rho_eff_i = sph.density[i].max(mat.rho_c);
+        let rho_eff_j = sph.density[j].max(mat.rho_c);
+        let drho_eff = rho_eff_j - rho_eff_i;
+        for b in 0..3 {
+            neumaier_add(&mut gr_sum[b], &mut gr_comp[b], vol_j * drho_eff * gradw[b]);
+        }
 
-        // Hydrostatic-consistent δ-SPH density diffusion (Marrone et al. 2011)
-        // on connected fluid-fluid pairs (p_i > 0 and p_j > 0): diffuses only
-        // dynamic pressure departure `(p_i − p_j) − ρ̄ g·(x_i − x_j)` divided
-        // by `c_s²`, so it vanishes in hydrostatic equilibrium and never drains
-        // pressure from the dense static core into disconnected free-surface voids.
-        if sph.is_boundary[i] <= 0.5
+        // dρ/dt_i += m_j (v_i − v_j)·∇W = −m_j (v_j − v_i)·∇W (variationally dual to momentum)
+        let dot = dvji[0] * gradw[0] + dvji[1] * gradw[1] + dvji[2] * gradw[2];
+        neumaier_add(&mut drho_sum, &mut drho_comp, -mj * dot);
+
+        // Marrone et al. (2011) gradient-consistent δ-SPH density diffusion on
+        // connected fluid-fluid pairs (p_i > 0 and p_j > 0):
+        //   ψ_ij = 2(ρ_eff_i − ρ_eff_j) r_ij / (|r_ij|² + 0.01 h²) − (⟨∇ρ_eff⟩^L_i + ⟨∇ρ_eff⟩^L_j)
+        // Vanishes identically for any linear density/pressure field (including
+        // sloped granular heaps) while damping acoustic/checkerboard density noise.
+        if DELTA_SPH > 0.0
+            && sph.is_boundary[i] <= 0.5
             && sph.is_boundary[j] <= 0.5
             && sph.pressure[i] > 0.0
             && sph.pressure[j] > 0.0
         {
             let r2 = dx[0] * dx[0] + dx[1] * dx[1] + dx[2] * dx[2];
-            let rdotgw = dx[0] * gradw[0] + dx[1] * gradw[1] + dx[2] * gradw[2];
-            let c_s = table.params[atoms.atom_type[i] as usize].sound_speed();
-            let g_dot_r = g[0] * dx[0] + g[1] * dx[1] + g[2] * dx[2];
-            let rho_bar = 0.5 * (sph.density[i] + sph.density[j]);
-            let dp_dyn = (sph.pressure[i] - sph.pressure[j]) - rho_bar * g_dot_r;
-            let psi = 2.0 * (dp_dyn / (c_s * c_s)) * rdotgw / (r2 + 0.01 * h * h);
-            sph.drho_dt[i] += DELTA_SPH * h * c_s * vol_j * psi;
+            let inv_r2 = 1.0 / (r2 + 0.01 * h * h);
+            let c_s = mat.sound_speed();
+            let gi = sph.grad_rho[i];
+            let gj = sph.grad_rho[j];
+            let coeff = 2.0 * (rho_eff_i - rho_eff_j) * inv_r2;
+            let psi_dot_gw = (coeff * dx[0] - (gi[0] + gj[0])) * gradw[0]
+                + (coeff * dx[1] - (gi[1] + gj[1])) * gradw[1]
+                + (coeff * dx[2] - (gi[2] + gj[2])) * gradw[2];
+            neumaier_add(
+                &mut drho_sum,
+                &mut drho_comp,
+                DELTA_SPH * h * c_s * vol_j * psi_dot_gw,
+            );
         }
+    }
+    if let Some(prev) = cur_i {
+        flush(
+            &mut sph, prev, drho_sum, drho_comp, &l_sum, &l_comp, &b_sum, &b_comp, &gr_sum,
+            &gr_comp,
+        );
     }
 }
 
 // ── Density integration (PreForce, after pass 1) ─────────────────────────────
 
-/// Integrate the continuity density: `ρ_i += dρ/dt_i · dt` (fluid particles only;
-/// frozen boundary particles receive hydrostatic-extrapolated density/pressure
-/// in [`sph_boundary_extrapolate`]).
+/// Integrate the continuity density: `ρ_i += dρ/dt_i · dt` (fluid and driven
+/// rigid boundary particles; static frozen boundary particles receive
+/// hydrostatic-extrapolated density/pressure in [`sph_boundary_extrapolate`])
+/// and commit the double-buffered `grad_rho`.
 pub fn sph_integrate_density(atoms: Res<Atom>, registry: Res<AtomDataRegistry>) {
     let mut sph = registry.expect_mut::<SphAtom>("sph_integrate_density");
     let dt = atoms.dt;
     for i in 0..atoms.nlocal() as usize {
-        if sph.is_boundary[i] > 0.5 {
+        sph.grad_rho[i] = sph.grad_rho_next[i];
+        if is_static_boundary(sph.is_boundary[i]) {
             continue;
         }
         sph.density[i] += sph.drho_dt[i] * dt;
@@ -168,7 +304,19 @@ pub fn sph_integrate_density(atoms: Res<Atom>, registry: Res<AtomDataRegistry>) 
 pub fn sph_conduction(atoms: Res<Atom>, neighbor: Res<Neighbor>, registry: Res<AtomDataRegistry>, table: Res<SphMaterialTable>) {
     let mut sph = registry.expect_mut::<SphAtom>("sph_conduction");
     let nlocal = atoms.nlocal() as usize;
+    let mut cur_i: Option<usize> = None;
+    let mut lap_sum = 0.0f64;
+    let mut lap_comp = 0.0f64;
+
     for (i, j) in neighbor.pairs(nlocal) {
+        if cur_i != Some(i) {
+            if let Some(prev) = cur_i {
+                sph.lap_t[prev] += lap_sum + lap_comp;
+            }
+            cur_i = Some(i);
+            lap_sum = 0.0;
+            lap_comp = 0.0;
+        }
         let ti = sph.temperature[i];
         let tj = sph.temperature[j];
         // No flux if both cold (κ = 0 there) — cheap skip.
@@ -191,7 +339,14 @@ pub fn sph_conduction(atoms: Res<Atom>, neighbor: Res<Neighbor>, registry: Res<A
         let r2 = dx[0] * dx[0] + dx[1] * dx[1] + dx[2] * dx[2];
         let rdotgw = dx[0] * gradw[0] + dx[1] * gradw[1] + dx[2] * gradw[2];
         let vol_j = sph.particle_mass[j] / sph.density[j];
-        sph.lap_t[i] += vol_j * (ki + kj) * (ti - tj) * rdotgw / (r2 + 0.01 * h * h);
+        neumaier_add(
+            &mut lap_sum,
+            &mut lap_comp,
+            vol_j * (ki + kj) * (ti - tj) * rdotgw / (r2 + 0.01 * h * h),
+        );
+    }
+    if let Some(prev) = cur_i {
+        sph.lap_t[prev] += lap_sum + lap_comp;
     }
 }
 
@@ -209,7 +364,7 @@ pub fn sph_temperature_update(
     let mut sph = registry.expect_mut::<SphAtom>("sph_temperature_update");
     let dt = atoms.dt;
     for i in 0..atoms.nlocal() as usize {
-        if sph.is_boundary[i] > 0.5 {
+        if is_static_boundary(sph.is_boundary[i]) {
             continue;
         }
         let mat = &table.params[atoms.atom_type[i] as usize];
@@ -237,7 +392,7 @@ pub fn sph_constitutive_update(
     let mut sph = registry.expect_mut::<SphAtom>("sph_constitutive_update");
     let dt = atoms.dt;
     for i in 0..atoms.nlocal() as usize {
-        if sph.is_boundary[i] > 0.5 {
+        if is_static_boundary(sph.is_boundary[i]) {
             continue;
         }
         let mat = &table.params[atoms.atom_type[i] as usize];
@@ -271,9 +426,33 @@ pub fn sph_boundary_extrapolate(
     let nlocal = atoms.nlocal() as usize;
     let g = gravity.g;
 
+    let mut cur_i: Option<usize> = None;
+    let mut w_sum = 0.0f64;
+    let mut w_comp = 0.0f64;
+    let mut p_sum = 0.0f64;
+    let mut p_comp = 0.0f64;
+    let mut s_sum = [0.0f64; 6];
+    let mut s_comp = [0.0f64; 6];
+
     for (i, j) in neighbor.pairs(nlocal) {
-        if sph.is_boundary[i] <= 0.5 || sph.is_boundary[j] > 0.5 {
+        if !is_static_boundary(sph.is_boundary[i]) || sph.is_boundary[j] > 0.5 {
             continue;
+        }
+        if cur_i != Some(i) {
+            if let Some(prev) = cur_i {
+                sph.bnd_w_sum[prev] += w_sum + w_comp;
+                sph.bnd_p_num[prev] += p_sum + p_comp;
+                for k in 0..6 {
+                    sph.bnd_s_num[prev][k] += s_sum[k] + s_comp[k];
+                }
+            }
+            cur_i = Some(i);
+            w_sum = 0.0;
+            w_comp = 0.0;
+            p_sum = 0.0;
+            p_comp = 0.0;
+            s_sum = [0.0; 6];
+            s_comp = [0.0; 6];
         }
         let dx = [
             atoms.pos[i][0] - atoms.pos[j][0],
@@ -286,16 +465,23 @@ pub fn sph_boundary_extrapolate(
             continue;
         }
         let g_dot_r = g[0] * dx[0] + g[1] * dx[1] + g[2] * dx[2];
-        sph.bnd_w_sum[i] += w;
-        sph.bnd_p_num[i] += (sph.pressure[j] + sph.density[j] * g_dot_r) * w;
+        neumaier_add(&mut w_sum, &mut w_comp, w);
+        neumaier_add(&mut p_sum, &mut p_comp, (sph.pressure[j] + sph.density[j] * g_dot_r) * w);
         let sj = sph.dev_stress[j];
         for k in 0..6 {
-            sph.bnd_s_num[i][k] += sj[k] * w;
+            neumaier_add(&mut s_sum[k], &mut s_comp[k], sj[k] * w);
+        }
+    }
+    if let Some(prev) = cur_i {
+        sph.bnd_w_sum[prev] += w_sum + w_comp;
+        sph.bnd_p_num[prev] += p_sum + p_comp;
+        for k in 0..6 {
+            sph.bnd_s_num[prev][k] += s_sum[k] + s_comp[k];
         }
     }
 
     for i in 0..nlocal {
-        if sph.is_boundary[i] <= 0.5 {
+        if !is_static_boundary(sph.is_boundary[i]) {
             continue;
         }
         let mat = &table.params[atoms.atom_type[i] as usize];
@@ -336,7 +522,21 @@ pub fn sph_momentum(
     let sph = registry.expect::<SphAtom>("sph_momentum");
     let nlocal = atoms.nlocal() as usize;
 
+    let mut cur_i: Option<usize> = None;
+    let mut f_sum = [0.0f64; 3];
+    let mut f_comp = [0.0f64; 3];
+
     for (i, j) in neighbor.pairs(nlocal) {
+        if cur_i != Some(i) {
+            if let Some(prev) = cur_i {
+                for d in 0..3 {
+                    atoms.force[prev][d] += f_sum[d] + f_comp[d];
+                }
+            }
+            cur_i = Some(i);
+            f_sum = [0.0; 3];
+            f_comp = [0.0; 3];
+        }
         let dx = [
             atoms.pos[i][0] - atoms.pos[j][0],
             atoms.pos[i][1] - atoms.pos[j][1],
@@ -365,6 +565,8 @@ pub fn sph_momentum(
             atoms.vel[i][1] - atoms.vel[j][1],
             atoms.vel[i][2] - atoms.vel[j][2],
         ];
+        let i_static_bnd = is_static_boundary(sph.is_boundary[i]);
+        let j_static_bnd = is_static_boundary(sph.is_boundary[j]);
         let vdotr = vij[0] * dx[0] + vij[1] * dx[1] + vij[2] * dx[2];
         if vdotr < 0.0 {
             let r2 = dx[0] * dx[0] + dx[1] * dx[1] + dx[2] * dx[2];
@@ -383,7 +585,7 @@ pub fn sph_momentum(
 
         let tg = sym3_mat_vec(&term, &gradw);
         for d in 0..3 {
-            atoms.force[i][d] += mi * mj * tg[d];
+            neumaier_add(&mut f_sum[d], &mut f_comp[d], mi * mj * tg[d]);
         }
 
         // Fluid-boundary contact: short-range non-penetration repulsion (for
@@ -391,9 +593,10 @@ pub fn sph_momentum(
         // on the total normal wall load (SPH pressure + repulsion). Symmetric
         // across fluid/boundary pairs (Newton's third law) and active even when
         // thin free-surface fronts dilate below ρ_c.
-        let i_bnd = sph.is_boundary[i] > 0.5;
-        let j_bnd = sph.is_boundary[j] > 0.5;
-        if i_bnd != j_bnd {
+        let i_fluid = sph.is_boundary[i] <= 0.5;
+        let j_fluid = sph.is_boundary[j] <= 0.5;
+        if (i_static_bnd && j_fluid) || (j_static_bnd && i_fluid) {
+            let i_bnd = i_static_bnd;
             let r2 = dx[0] * dx[0] + dx[1] * dx[1] + dx[2] * dx[2];
             if r2 > 0.0 {
                 let r = r2.sqrt();
@@ -407,9 +610,9 @@ pub fn sph_momentum(
                 let f_n_rep = if r < r0 {
                     let m_fluid = if i_bnd { mj } else { mi };
                     let f = m_fluid * 0.1 * (c_s * c_s / h) * (1.0 - r / r0);
-                    atoms.force[i][0] += f * nx;
-                    atoms.force[i][1] += f * ny;
-                    atoms.force[i][2] += f * nz;
+                    neumaier_add(&mut f_sum[0], &mut f_comp[0], f * nx);
+                    neumaier_add(&mut f_sum[1], &mut f_comp[1], f * ny);
+                    neumaier_add(&mut f_sum[2], &mut f_comp[2], f * nz);
                     f
                 } else {
                     0.0
@@ -428,16 +631,21 @@ pub fn sph_momentum(
                         if vt_mag > 0.0 {
                             let v_reg = 1.0e-3 * c_s;
                             // Pairwise normal sum over multiple boundary layers and
-                            // oblique angles overestimates net wall normal load by ~4x;
-                            // scale by 0.25 so net basal deceleration matches μ_s g.
+                            // oblique angles overestimates net wall normal load;
+                            // scale by 0.15 so net basal deceleration matches μ_s g.
                             let ft_scale = 0.15 * mat.mu_s * fn_wall / (vt_mag + v_reg);
-                            atoms.force[i][0] -= ft_scale * vtx;
-                            atoms.force[i][1] -= ft_scale * vty;
-                            atoms.force[i][2] -= ft_scale * vtz;
+                            neumaier_add(&mut f_sum[0], &mut f_comp[0], -ft_scale * vtx);
+                            neumaier_add(&mut f_sum[1], &mut f_comp[1], -ft_scale * vty);
+                            neumaier_add(&mut f_sum[2], &mut f_comp[2], -ft_scale * vtz);
                         }
                     }
                 }
             }
+        }
+    }
+    if let Some(prev) = cur_i {
+        for d in 0..3 {
+            atoms.force[prev][d] += f_sum[d] + f_comp[d];
         }
     }
 }
@@ -586,16 +794,20 @@ impl Plugin for SphPhysicsPlugin {
             sph_density_velgrad.label("sph_density"),
             ParticleSimScheduleSet::PreForce,
         )
+        // Run conduction before density integration so local and ghost
+        // neighbors read the same step-start density ρ^n across MPI ranks.
         .add_update_system(
-            sph_integrate_density.label("sph_integ_rho").after("sph_density"),
+            sph_conduction.label("sph_conduction").after("sph_density"),
             ParticleSimScheduleSet::PreForce,
         )
         .add_update_system(
-            sph_conduction.label("sph_conduction").after("sph_integ_rho"),
+            sph_integrate_density
+                .label("sph_integ_rho")
+                .after("sph_conduction"),
             ParticleSimScheduleSet::PreForce,
         )
         .add_update_system(
-            sph_temperature_update.label("sph_temp").after("sph_conduction"),
+            sph_temperature_update.label("sph_temp").after("sph_integ_rho"),
             ParticleSimScheduleSet::PreForce,
         )
         .add_update_system(
@@ -650,5 +862,38 @@ mod tests {
         sph.dev_stress.push([1.0, 2.0, 3.0, 0.5, 0.6, 0.7]);
         // σ_xx = s_xx − p = 1 − 10 = −9; off-diagonals unchanged
         assert_eq!(sigma(&sph, 0), [-9.0, -8.0, -7.0, 0.5, 0.6, 0.7]);
+    }
+
+    #[test]
+    fn invert_3x3_exact_and_singular_guard() {
+        let m = [2.0, 0.5, 0.0, 0.5, 1.5, 0.25, 0.0, 0.25, 1.0];
+        let inv = invert_3x3(&m).expect("well-conditioned SPD matrix must invert");
+        for i in 0..3 {
+            for j in 0..3 {
+                let prod = m[i * 3] * inv[j] + m[i * 3 + 1] * inv[3 + j] + m[i * 3 + 2] * inv[6 + j];
+                let expect = if i == j { 1.0 } else { 0.0 };
+                assert!((prod - expect).abs() < 1e-14);
+            }
+        }
+        // Nearly singular free-surface splash tensor falls back to None.
+        let singular = [0.01, 0.0, 0.0, 0.0, 1.0, 0.0, 0.0, 0.0, 1.0];
+        assert!(invert_3x3(&singular).is_none());
+    }
+
+    #[test]
+    fn neumaier_add_is_order_independent() {
+        let vals = [1.0e16, 1.0, -1.0e16, 0.25, 0.75];
+        let mut s1 = 0.0;
+        let mut c1 = 0.0;
+        for &v in &vals {
+            neumaier_add(&mut s1, &mut c1, v);
+        }
+        let mut s2 = 0.0;
+        let mut c2 = 0.0;
+        for &v in vals.iter().rev() {
+            neumaier_add(&mut s2, &mut c2, v);
+        }
+        assert_eq!(s1 + c1, 2.0);
+        assert_eq!(s2 + c2, 2.0);
     }
 }

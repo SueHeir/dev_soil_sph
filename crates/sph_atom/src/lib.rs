@@ -114,6 +114,17 @@ pub struct SphAtom {
     /// `Σ_f s_f W_wf`; reset each step.
     #[zero]
     pub bnd_s_num: Vec<[f64; 6]>,
+    /// Renormalized effective-density gradient `⟨∇ρ_eff⟩^L` (kg/m⁴) for Marrone
+    /// et al. (2011) gradient-consistent δ-SPH density diffusion; forwarded to
+    /// ghosts so fluid-fluid pairs cancel arbitrary linear pressure/density
+    /// gradients (preserving sloped granular heaps where ∇p ≠ ρg).
+    #[forward]
+    pub grad_rho: Vec<[f64; 3]>,
+    /// Double-buffer scratch for `grad_rho` written during `sph_density_velgrad`
+    /// so neighbors read a consistent previous-step `grad_rho` across local and
+    /// MPI ghost particles; copied into `grad_rho` in `sph_integrate_density`.
+    #[zero]
+    pub grad_rho_next: Vec<[f64; 3]>,
 }
 
 impl Default for SphAtom {
@@ -141,6 +152,8 @@ impl SphAtom {
             bnd_w_sum: Vec::new(),
             bnd_p_num: Vec::new(),
             bnd_s_num: Vec::new(),
+            grad_rho: Vec::new(),
+            grad_rho_next: Vec::new(),
         }
     }
 }

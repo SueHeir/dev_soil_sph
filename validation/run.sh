@@ -15,7 +15,15 @@
 # Usage:  source ~/projects/.build-env && validation/run.sh
 set -uo pipefail
 cd "$(dirname "$0")/.."   # repo root
-BENCH_PYTHON="${BENCH_PYTHON:-python3}"
+if [ -n "${BENCH_PYTHON:-}" ]; then
+  PY_CMD=("$BENCH_PYTHON")
+elif python3 -c "import matplotlib" >/dev/null 2>&1; then
+  PY_CMD=(python3)
+elif command -v uv >/dev/null 2>&1; then
+  PY_CMD=(uv run --quiet --with matplotlib python3)
+else
+  PY_CMD=(python3)
+fi
 
 pass=0; fail=0
 run() { # <name> <config> <extra-run-args...>
@@ -52,7 +60,7 @@ run_script() { # <label> <script>
   local label="$1" script="$2"
   echo "── $label  ($script) ─────────────────────────────────"
   local log; log="$(mktemp)"
-  if "$BENCH_PYTHON" "$script" >"$log" 2>/dev/null; then
+  if "${PY_CMD[@]}" "$script" >"$log" 2>/dev/null; then
     grep -E "^(PASS|FAIL|===|positive:|zero-g|reference:)" "$log" || echo "  (ran, exit 0 = PASS)"
     pass=$((pass+1))
   else

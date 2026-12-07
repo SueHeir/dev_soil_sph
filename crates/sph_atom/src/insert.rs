@@ -98,6 +98,8 @@ fn insert_particle(
     sph.bnd_w_sum[i] = 0.0;
     sph.bnd_p_num[i] = 0.0;
     sph.bnd_s_num[i] = [0.0; 6];
+    sph.grad_rho[i] = [0.0; 3];
+    sph.grad_rho_next[i] = [0.0; 3];
 }
 
 /// Setup system: fill each `[[sph.insert]]` block with a lattice of particles.
@@ -144,8 +146,13 @@ pub fn sph_insert_atoms(
         let mass = rho0 * ins.spacing.powi(3);
         let vel = ins.velocity.unwrap_or([0.0, 0.0, 0.0]);
         let t0 = ins.initial_temperature.unwrap_or(0.0);
-        let is_boundary = if ins.frozen.unwrap_or(false) { 1.0 } else { 0.0 };
         let bvel = ins.boundary_velocity.unwrap_or([0.0, 0.0, 0.0]);
+        let driven = bvel[0] != 0.0 || bvel[1] != 0.0 || bvel[2] != 0.0;
+        let is_boundary = if ins.frozen.unwrap_or(false) {
+            if driven { 2.0 } else { 1.0 }
+        } else {
+            0.0
+        };
 
         let xs = lattice_axis(ins.region_min[0], ins.region_max[0], ins.spacing);
         let ys = lattice_axis(ins.region_min[1], ins.region_max[1], ins.spacing);
@@ -199,6 +206,8 @@ pub fn sph_insert_atoms(
                             let mut sph = registry.expect_mut::<SphAtom>("hydrostatic_init");
                             sph.dev_stress[idx] = s_i;
                             sph.dev_stress_elastic[idx] = s_i;
+                            let dp_dz = -(1.0 + 2.0 * k0) / 3.0 * rho0 * G_STD;
+                            sph.grad_rho[idx] = [0.0, 0.0, dp_dz * params.rho_c / params.k_bulk];
                         }
                     }
                 }
