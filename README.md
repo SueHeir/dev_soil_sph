@@ -45,9 +45,14 @@ non-zero when it leaves the documented pass band.
 | Gate | Example(s) | Independent reference | Current status |
 |---|---|---|---|
 | μ(I) return-map recovery | [`examples/simple_shear_mu_i`](examples/simple_shear_mu_i/README.md) | Jop, Forterre & Pouliquen 2006; GDR MiDi 2004 | PASS: fitted `mu_s = 0.38001`, `mu_2 = 0.63985`, `I_0 = 0.28042` against glass-bead constants. |
-| Hydrostatic/rest stability | [`examples/rest_state`](examples/rest_state), [`examples/hydrostatic_column`](examples/hydrostatic_column) | Bui, Fukagawa, Sako & Ohno 2008 tensile-instability criterion | PASS: rest state preserved; hydrostatic gradient ratio `0.821`; compressive pressure and no clumping. |
-| Column collapse aspect sweep | [`examples/column_collapse`](examples/column_collapse) | Lube/Lajeunesse 2005 via Lagree, Staron & Popinet 2011 | **FAIL:** `a = 0.5, 1, 6` miss the cited experimental run-out bands; `a = 2, 3` pass and the wrong-physics negative control is rejected. The generated graph keeps all misses visible. |
-| Footpad bearing/sinkage | [`examples/footpad`](examples/footpad/README.md) | Bekker/Wong pressure-sinkage; independent DIRT DEM plate-sinkage benchmark | PASS: seated branch `n = 0.957`, `R^2 = 0.960`; zero-gravity control is rejected. |
+| Hydrostatic/rest stability | [`examples/rest_state`](examples/rest_state), [`examples/hydrostatic_column`](examples/hydrostatic_column) | Bui, Fukagawa, Sako & Ohno 2008 tensile-instability criterion | PASS: rest state preserved (`1.422e-15 m/s`); hydrostatic gradient ratio `0.8208`; compressive pressure (`p_min = +8.21 Pa`) and no clumping (`0.016%`). |
+| Column collapse aspect sweep | [`examples/column_collapse`](examples/column_collapse) | Lube/Lajeunesse 2005 via Lagree, Staron & Popinet 2011 | **FAIL:** `a = 0.5, 1, 6` miss the cited experimental run-out bands; `a = 2, 3` and `a/b/c` resolution study pass, and the wrong-physics negative control is rejected. The generated graph keeps all misses visible. |
+| Column collapse MPI invariance | [`examples/column_collapse/mpi_invariance.py`](examples/column_collapse/mpi_invariance.py) | Domain-decomposition invariance across 1, 2, 4 MPI ranks (`--features mpi_backend`) | PASS: `1x1x1`, `2x1x1`, `4x1x1` on `config_a` agree to `0.000e+00 m` in deposit profile, front reach, `h_max`, speed, and granular temperature. |
+| Footpad bearing/sinkage | [`examples/footpad`](examples/footpad/README.md) | Bekker/Wong pressure-sinkage; independent DIRT DEM plate-sinkage benchmark | PASS: seated branch `n = 0.957`, `R^2 = 0.960`, rise `1577.2 Pa`; zero-gravity control is rejected. |
+
+Revalidated 2026-12-07 against current `grass` (`becbc61e`) and `soil` (`3c274b68`) `main`
+(single-source git URLs, no path deps, no `[patch]`) on `elizabeth-hpc` (`x86_64-unknown-linux-gnu`;
+zero numerical drift vs committed values across all gates; 31/31 workspace unit tests + 1/1 doc-test pass).
 
 Run the full checked-in validation harness:
 

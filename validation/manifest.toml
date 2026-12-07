@@ -51,6 +51,7 @@ checks = [
   "LSP continuum 2.2*a is plotted as a separate diagnostic, never used to broaden the experimental acceptance envelope",
   "deposit arrested (max speed < 1 m/s) and bounded (T < 1)",
   "resolution convergence: run-out consistent across configs a/b/c",
+  "MPI 1/2/4-rank invariance (examples/column_collapse/mpi_invariance.py, --features mpi_backend): 1x1x1, 2x1x1, 4x1x1 on config_a match within 1e-6 m (measured: 0.000e+00 m)",
 ]
 # Falsifiability / negative control (same example; [validation] expect="reject"
 # inverts the verdict so a PASS here means "band correctly rejected wrong physics").

@@ -3,15 +3,20 @@ name = "sph"
 version.workspace = true
 edition.workspace = true
 license.workspace = true
+repository.workspace = true
 description = "dev_soil_sph — Meshfree Unstructured Dynamics (granular SPH): examples and binaries"
 publish = false
+
+[features]
+default = []
+mpi_backend = ["sph_core/mpi_backend"]
 
 [dependencies]
 sph_core = { path = "crates/sph_core" }
 # Pure constitutive core — used directly by the `simple_shear_mu_i` element test,
 # which drives the return map in isolation (no App / substrate).
 sph_constitutive = { path = "crates/sph_constitutive" }
-soil_deform = { git = "https://github.com/SueHeir/soil.git", branch = "main" }
+soil_deform.workspace = true
 toml = "0.8.23"
 
 [[example]]
@@ -48,14 +53,22 @@ edition = "2021"
 license = "MIT OR Apache-2.0"
 repository = "https://github.com/SueHeir/dev_soil_sph"
 
+[workspace.dependencies]
+soil_core = { git = "https://github.com/SueHeir/soil.git", branch = "main", default-features = false, features = ["precision-double"] }
+soil_deform = { git = "https://github.com/SueHeir/soil.git", branch = "main" }
+soil_derive = { git = "https://github.com/SueHeir/soil.git", branch = "main" }
+soil_print = { git = "https://github.com/SueHeir/soil.git", branch = "main" }
+soil_verlet = { git = "https://github.com/SueHeir/soil.git", branch = "main" }
+grass_app = { git = "https://github.com/SueHeir/grass.git", branch = "main" }
+grass_derive = { git = "https://github.com/SueHeir/grass.git", branch = "main" }
+grass_scheduler = { git = "https://github.com/SueHeir/grass.git", branch = "main" }
+serde = { version = "1", features = ["derive"] }
+
 [profile.release]
 opt-level = 3
 lto = "fat"
 codegen-units = 1
 
-# Build against the local grass checkout (mirrors DIRT) — pins the framework to
-# the working local tree. Relative sibling path so it is portable across hosts
-# (macOS/Linux): assumes grass is checked out beside this repo (e.g. ~/projects/grass).
 [[example]]
 name = "conduction_test"
 path = "examples/conduction_test/main.rs"

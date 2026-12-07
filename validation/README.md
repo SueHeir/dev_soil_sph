@@ -200,8 +200,24 @@ with `expect = "reject"` **fails** (`rc = 1`, "wrong physics landed INSIDE the b
 the gate is vacuous"): the control only passes because the band genuinely
 discriminates real granular friction from wrong friction.
 
-`validation/run.sh` runs this control alongside the aspect sweep and a/b/c
-resolution check, so the checked-in gate is falsifiable by construction.
+`validation/run.sh` runs this control alongside the aspect sweep, the a/b/c
+resolution check, and the MPI 1/2/4-rank invariance gate, so the checked-in gate
+is falsifiable and MPI-verified by construction.
+
+### MPI 1/2/4-rank invariance (`examples/column_collapse/mpi_invariance.py`)
+
+Built with `--features mpi_backend` and run on `config_a.toml` across `1x1x1`,
+`2x1x1`, and `4x1x1` x-decompositions (`mpirun -np {1,2,4}`):
+
+| Ranks | Layout | `n_fluid` | run-out | height | `front_reach` (m) | `h_max` (m) | `profile_Linf` vs 1-rank | result |
+|---:|---|---:|---:|---:|---:|---:|---:|---|
+| 1 | `1x1x1` | 300 | `2.50` | `1.49` | `0.088800` | `0.037300` | `0.000e+00 m` | PASS |
+| 2 | `2x1x1` | 300 | `2.50` | `1.49` | `0.088800` | `0.037300` | `0.000e+00 m` | PASS |
+| 4 | `4x1x1` | 300 | `2.50` | `1.49` | `0.088800` | `0.037300` | `0.000e+00 m` | PASS |
+
+All three rank counts also match identically in `max_speed = 3.973e-1 m/s` and
+`max_t = 7.631e-5 m²/s²`. Results are recorded in
+`examples/column_collapse/plots/column_collapse_mpi_invariance.csv`.
 
 ---
 
@@ -261,6 +277,15 @@ coupling (goal `sph-cfd-plume-surface`); it is demoted *now* because it does not
 yet check against an independent oracle, not because it is disposable.
 
 ---
+
+## Stack revalidation log
+
+- **2026-12-07** (`grass` `becbc61e`, `soil` `3c274b68`, host `elizabeth-hpc` / `x86_64-unknown-linux-gnu`; Mac minis `mini-1` and `mini-2` were at 100% disk capacity so execution fell back to `qsub -q build` on `elizabeth-hpc`):
+  - Updated `sph_atom` insertion to SOIL's transactional `ParticleStore::push_default_local` facade with globally deterministic tags/counts and switched `.nlocal`/`.natoms` field reads to accessor methods.
+  - All 31 workspace unit tests and 1 doc-test pass.
+  - Every validation metric (`rest_state`, `hydrostatic_column`, `simple_shear_mu_i`, `column_collapse` aspect sweep + a/b/c + negctl, `footpad` + zero-g negctl) reproduced the committed numbers with **zero numerical drift**.
+  - Added and passed the `column_collapse` MPI 1/2/4-rank invariance gate (`profile_Linf = 0.000e+00 m`).
+  - Also re-ran the `defluidization` demo smoke check: `T: 0.0500 -> 6.4361e-8 m²/s²`, `mean rho: 1375 -> 1482.5 kg/m³` (`max rho = 1500.3`), `70%` contact-supported, `bed height: 0.050 -> 0.0439 m`, `max speed: 1.763e-3 m/s` (PASS; still a demo, not an external validation).
 
 ## Honest caveats
 
