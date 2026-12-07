@@ -93,14 +93,27 @@ pub struct SphAtom {
     #[forward]
     pub particle_mass: Vec<f64>,
     /// Boundary flag: 1.0 = frozen boundary particle (fixed in place, but still
-    /// participates in the SPH sums to support the fluid), 0.0 = free. Migrates
-    /// with the atom; not forwarded (only the freeze system reads it, on owners).
+    /// participates in the SPH sums to support the fluid), 0.0 = free. Forwarded
+    /// to ghosts so boundary extrapolation can distinguish fluid vs wall neighbors.
+    #[forward]
     pub is_boundary: Vec<f64>,
     /// Prescribed velocity for a boundary particle: `[0,0,0]` = static floor/wall;
     /// non-zero = a *driven rigid boundary* (e.g. a footpad penetrating at constant
     /// velocity). The freeze system pins boundary velocity to this and reads the
     /// net bed reaction on the driven set. Local (not forwarded).
     pub boundary_vel: Vec<[f64; 3]>,
+    /// Adami boundary-extrapolation scratch: sum of kernel weights `Σ_f W_wf`
+    /// from neighboring fluid particles; reset each step.
+    #[zero]
+    pub bnd_w_sum: Vec<f64>,
+    /// Adami boundary-extrapolation scratch: numerator
+    /// `Σ_f (p_f + ρ_f g·r_wf) W_wf`; reset each step.
+    #[zero]
+    pub bnd_p_num: Vec<f64>,
+    /// Adami boundary-extrapolation scratch: mirrored deviatoric stress numerator
+    /// `Σ_f s_f W_wf`; reset each step.
+    #[zero]
+    pub bnd_s_num: Vec<[f64; 6]>,
 }
 
 impl Default for SphAtom {
@@ -125,6 +138,9 @@ impl SphAtom {
             particle_mass: Vec::new(),
             is_boundary: Vec::new(),
             boundary_vel: Vec::new(),
+            bnd_w_sum: Vec::new(),
+            bnd_p_num: Vec::new(),
+            bnd_s_num: Vec::new(),
         }
     }
 }
@@ -211,6 +227,11 @@ pub struct SphInsertConfig {
     /// e.g. a footpad penetrating at `[0, 0, -V]`. Default static (`[0,0,0]`).
     #[serde(default)]
     pub boundary_velocity: Option<[f64; 3]>,
+    /// If true, initialize fluid particles with hydrostatic density and pressure
+    /// `p(z) = ρ₀ g_mag (z_max − z)` (the physical pre-release state of a settled
+    /// granular column before gate lift). Default false (uniform `rest_density`).
+    #[serde(default)]
+    pub hydrostatic_init: Option<bool>,
 }
 
 /// The `[sph]` config section.

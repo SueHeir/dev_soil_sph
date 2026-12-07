@@ -6,12 +6,12 @@ processors_y = 1
 processors_z = 1
 
 [domain]
-x_low = -0.12
-x_high = 0.12
+x_low = -0.28
+x_high = 0.28
 y_low = 0.0
 y_high = 0.015
 z_low = -0.015
-z_high = 0.08
+z_high = 0.12
 boundary_x = "fixed"
 boundary_y = "periodic"
 boundary_z = "fixed"
@@ -45,17 +45,18 @@ restitution = 0.7
 
 [[sph.insert]]
 material = "glass"
-region_min = [-0.10, 0.0, -0.015]
-region_max = [0.10, 0.015, 0.0]
-spacing = 0.0025
+region_min = [-0.26, 0.0, -0.015]
+region_max = [0.26, 0.015, 0.0]
+spacing = 0.005
 frozen = true
 
 [[sph.insert]]
 material = "glass"
-region_min = [-0.025, 0.0, 0.0]
-region_max = [0.025, 0.015, 0.0125]
-spacing = 0.0025
+region_min = [-0.10, 0.0, 0.0]
+region_max = [0.10, 0.015, 0.05]
+spacing = 0.005
 initial_temperature = 1.0e-5
+hydrostatic_init = true
 
 [output]
 dir = "examples/column_collapse/res_sweep_a0p5"
@@ -69,6 +70,6 @@ columns = ["step", "atoms", "ke"]
 
 [[run]]
 name = "collapse"
-steps = 10000
-thermo = 2000
-dt = 1.3e-5
+steps = 15000
+thermo = 3000
+dt = 2.5e-5

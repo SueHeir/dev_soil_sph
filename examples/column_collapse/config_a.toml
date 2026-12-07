@@ -58,6 +58,7 @@ region_min = [-0.025, 0.0, 0.0]
 region_max = [0.025, 0.015, 0.05]
 spacing = 0.005
 initial_temperature = 1.0e-5
+hydrostatic_init = true
 
 [output]
 dir = "examples/column_collapse/res_a"
