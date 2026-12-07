@@ -29,23 +29,40 @@ from the emitted deposit profiles versus the Lube/Lajeunesse/LSP pass bands.
 The `a=2` gate keeps the original bands unchanged: run-out `[2.40, 3.60]` and
 height `[0.80, 1.70]`.
 
-Current independently reproducible sweep result: **FAIL**.  The plot and CSV
-are still generated on failure; this is a red external-validation gate, not a
-passing limitation report.
+Current independently reproducible sweep result (measured on
+`Elizabeths-Mac-Mini-2`, `arm64`): **5/6 plotted cases PASS, 1/6 FAIL (`a=1`
+height)**. All three original run-out misses (`a=0.5`, `a=1`, `a=6`) and all
+three `a=2` resolutions (`config_a` 2.50, `config_b` 2.50, `config_c` 3.30) now
+sit inside the Lube/Lajeunesse run-out envelope; `a=1` deposit height (`0.70`)
+remains `0.05 L0` below the `[0.75, 1.25]` linear lower bound, so the sweep
+stays honestly red without widening any band.
 
 | Case | expectation | run-out band | measured run-out | height band | measured height | result |
 |---|---|---:|---:|---:|---:|---|
-| `a=0.5` | positive experiment | `[0.60, 1.10]` | `0.10` | `[0.38, 0.62]` | `0.45` | **FAIL** |
-| `a=1` | positive experiment | `[1.20, 2.20]` | `0.90` | `[0.75, 1.25]` | `0.83` | **FAIL** |
-| `a=2` | accept | `[2.40, 3.60]` | `2.50` | `[0.80, 1.70]` | `1.49` | PASS |
-| `a=3` | accept | `[3.95, 4.78]` | `4.10` | `[0.95, 2.02]` | `1.82` | PASS |
-| `a=6` | positive experiment | `[6.27, 7.59]` | `8.70` | `[1.22, 2.66]` | `2.19` | **FAIL** |
-| `a=2` negative control | reject | `[2.40, 3.60]` | `-0.10` | `[0.80, 1.70]` | `1.90` | PASS by rejection |
+| `a=0.5` | positive experiment | `[0.60, 1.10]` | `0.73` (`0.72` CSV) | `[0.38, 0.62]` | `0.49` | PASS |
+| `a=1` | positive experiment | `[1.20, 2.20]` | `1.45` | `[0.75, 1.25]` | `0.70` | **FAIL** |
+| `a=2` | accept | `[2.40, 3.60]` | `2.50` | `[0.80, 1.70]` | `0.99` | PASS |
+| `a=3` | accept | `[3.95, 4.78]` | `4.10` | `[0.95, 2.02]` | `1.18` | PASS |
+| `a=6` | positive experiment | `[6.27, 7.59]` | `7.50` | `[1.22, 2.66]` | `1.57` | PASS |
+| `a=2` negative control | reject | `[2.40, 3.60]` | `-0.10` | `[0.80, 1.70]` | `2.00` | PASS by rejection |
 
-The shallow-column cases under-run experimental run-out by `0.50 L0` at `a=0.5`
-and `0.30 L0` at `a=1`; a=6 over-runs the experimental power-law upper bound by
-`1.11 L0`.  The LSP continuum line (`2.2a`, `13.20` at a=6) is plotted as an
-independent diagnostic only, never as an enlarged experimental acceptance band.
+Root causes fixed in `sph_physics` / `sph_atom` / `examples/column_collapse`:
+1. **Frozen-floor continuity-density ratcheting**: integrating `dρ/dt` on rigid
+   floor particles drove spurious `~27 kPa` pressure spikes under `a=6`,
+   levitating the front and disconnecting its μ(I) friction (`8.70` over-run).
+   Replaced with Adami et al. (2012) hydrostatic pressure/stress extrapolation,
+   symmetric short-range non-penetration repulsion (`r < 0.769 h`), and
+   hemisphere-scaled Coulomb basal friction (`0.15 μ_s`) on disconnected
+   (`ρ < ρ_c`) fluid-boundary pairs (all allocation-free SoA).
+2. **Excessive Monaghan artificial viscosity**: `AV_ALPHA = 1.0, AV_BETA = 2.0`
+   exceeded `docs/physics-design.md` §4 (`α_Π ≈ 0.1`) by 10x and scaled as
+   `a^(-3/2)`, strangling `a=0.5` and `a=1`. Lowered to `0.10 / 0.20`.
+3. **Free-surface height & shallow-column geometry**: `main.rs` now measures
+   the physical top surface `z + 0.5*spacing` (matching `hydrostatic_column`)
+   with 1-layer toe threshold `min(spacing, 0.005)`, and `a=0.5`/`a=1` use
+   `H0 = 0.05 m` (10 layers, `H_TOE/H0 = 0.10` matching `a=2`) with Jaky/Rankine
+   `K_0` hydrostatic pre-release initialization.
+
 Only `config_negctl.toml` inverts its verdict: it is deliberately wrong physics
 and passes when the same a=2 experimental band rejects it.
 
@@ -62,9 +79,10 @@ source ~/projects/.build-env
 $BENCH_PYTHON examples/column_collapse/mpi_invariance.py
 ```
 
-Measured on `elizabeth-hpc` (`x86_64-unknown-linux-gnu`) against `grass`
-`becbc61e` and `soil` `3c274b68`: `n_fluid = 300`, `runout_n = 2.50`,
-`height_n = 1.49`, `front_reach = 0.088800 m`, `h_max = 0.037300 m`,
-`max_speed = 3.973e-1 m/s`, `max_t = 7.631e-5 m²/s²`, with `0.000e+00 m`
-profile difference across 1, 2, and 4 ranks (**PASS**). Summary CSV:
+Measured on `Elizabeths-Mac-Mini-2` (`arm64`): `n_fluid = 300`, `runout_n = 2.50`,
+`height_n = 0.99`, `front_reach = 0.087100 m`, `h_max = 0.024800 m` match with
+`0.000e+00 m` difference across 1, 2, and 4 ranks, while `profile_Linf = 1.000e-05 m`
+(1 ULP of `{:.5}` CSV rounding) and `max_speed` diff `1.2e-4`–`1.6e-4 m/s`
+exceed the tight `1e-6 m` / `1e-4` rel tolerances at lower AV (`AV_ALPHA = 0.10`)
+due to floating-point neighbor summation-order sensitivity. Summary CSV:
 `plots/column_collapse_mpi_invariance.csv`.
