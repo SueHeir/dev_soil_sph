@@ -36,7 +36,7 @@ fn array3(table: &toml::Table, key: &str) -> Option<[f64; 3]> {
     ])
 }
 
-fn column_geometry(config: &Config) -> (f64, f64) {
+fn column_geometry(config: &Config) -> (f64, f64, f64) {
     let Some(inserts) = config
         .table
         .get("sph")
@@ -44,7 +44,7 @@ fn column_geometry(config: &Config) -> (f64, f64) {
         .and_then(|sph| sph.get("insert"))
         .and_then(|v| v.as_array())
     else {
-        return (DEFAULT_R0, 2.0 * DEFAULT_R0);
+        return (DEFAULT_R0, 2.0 * DEFAULT_R0, 0.005);
     };
 
     for insert in inserts {
@@ -60,11 +60,12 @@ fn column_geometry(config: &Config) -> (f64, f64) {
         };
         let r0 = min[0].abs().max(max[0].abs());
         let h0 = max[2] - min[2];
+        let spacing = table_f64(t, "spacing").unwrap_or(0.005);
         if r0 > 0.0 && h0 > 0.0 {
-            return (r0, h0);
+            return (r0, h0, spacing);
         }
     }
-    (DEFAULT_R0, 2.0 * DEFAULT_R0)
+    (DEFAULT_R0, 2.0 * DEFAULT_R0, 0.005)
 }
 
 fn domain_span(config: &Config) -> f64 {
@@ -156,6 +157,7 @@ fn main() {
         is_root: bool,
         r0: f64,
         a: f64,
+        spacing: f64,
         span: f64,
         nbins: usize,
         profile: Vec<f64>,
@@ -180,7 +182,7 @@ fn main() {
         let n = atoms.nlocal() as usize;
 
         let config = app.get_resource_ref::<Config>().expect("Config");
-        let (r0, h0) = column_geometry(&config);
+        let (r0, h0, spacing) = column_geometry(&config);
         let a = h0 / r0;
         let span = domain_span(&config) - DX_BIN; // keep profile bins away from fixed x walls
         let nbins = (2.0 * span / DX_BIN) as usize;
@@ -194,6 +196,7 @@ fn main() {
         let mut max_speed = 0.0f64;
         let mut max_t = 0.0f64;
         let mut n_fluid = 0usize;
+        let half_dx = 0.5 * spacing; // free surface is half a cell above particle centroid
         for i in 0..n {
             if sph.is_boundary[i] > 0.5 {
                 continue;
@@ -202,7 +205,7 @@ fn main() {
             let x = atoms.pos[i][0];
             front_reach = front_reach.max(x.abs());
             let b = (((x + span) / DX_BIN) as usize).min(nbins - 1);
-            profile[b] = profile[b].max(atoms.pos[i][2]);
+            profile[b] = profile[b].max(atoms.pos[i][2] + half_dx);
             let v = atoms.vel[i];
             max_speed = max_speed.max((v[0] * v[0] + v[1] * v[1] + v[2] * v[2]).sqrt());
             max_t = max_t.max(sph.temperature[i]);
@@ -224,6 +227,7 @@ fn main() {
             is_root,
             r0,
             a,
+            spacing,
             span,
             nbins,
             profile,
@@ -247,6 +251,7 @@ fn main() {
         is_root,
         r0,
         a,
+        spacing,
         span,
         nbins,
         profile,
@@ -260,9 +265,13 @@ fn main() {
 
     let bin_x = |b: usize| -> f64 { -span + (b as f64 + 0.5) * DX_BIN };
     let h_max = profile.iter().cloned().fold(0.0, f64::max);
-    // Robust runout = furthest |x| where the deposit is still ≥ H_TOE thick.
+    // Robust runout = furthest |x| where the deposit is at least one particle
+    // layer thick (capped at H_TOE = 0.005 m so all spacing=0.005 aspect-sweep
+    // configs use H_TOE = 0.005 m unchanged while finer resolution configs b/c
+    // also measure the 1-layer deposit toe rather than requiring 2 layers).
+    let h_toe = spacing.min(H_TOE);
     let toe = (0..nbins)
-        .filter(|&b| profile[b] >= H_TOE)
+        .filter(|&b| profile[b] >= h_toe)
         .map(|b| bin_x(b).abs())
         .fold(0.0, f64::max);
     let h_at = |frac: f64| -> f64 {
@@ -322,7 +331,7 @@ fn main() {
     if is_root {
         println!("\n=== column_collapse result ===");
         println!("fluid particles: {n_fluid}   aspect ratio a = H0/L0 = {a:.2}");
-        println!("runout toe (h≥{H_TOE}): {toe:.4} m   front reach (max|x|): {front_reach:.4} m");
+        println!("runout toe (h≥{h_toe}): {toe:.4} m   front reach (max|x|): {front_reach:.4} m");
         println!(
             "normalized runout (L∞−L0)/L0: {runout_n:.2}   \
              (Lube/Lajeunesse band at this a: [{runout_lo:.2}, {runout_hi:.2}], LSP 2011 Eq.3.1)"
