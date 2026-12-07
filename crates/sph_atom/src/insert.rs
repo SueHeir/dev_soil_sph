@@ -95,6 +95,13 @@ fn insert_particle(
     sph.particle_mass[i] = mass;
     sph.is_boundary[i] = is_boundary;
     sph.boundary_vel[i] = boundary_vel;
+    sph.bnd_w_sum[i] = 0.0;
+    sph.bnd_p_num[i] = 0.0;
+    sph.bnd_s_num[i] = [0.0; 6];
+    sph.grad_rho[i] = [0.0; 3];
+    sph.grad_rho_next[i] = [0.0; 3];
+    sph.grad_rho_valid[i] = 0.0;
+    sph.grad_rho_valid_next[i] = 0.0;
 }
 
 /// Setup system: fill each `[[sph.insert]]` block with a lattice of particles.
@@ -141,12 +148,28 @@ pub fn sph_insert_atoms(
         let mass = rho0 * ins.spacing.powi(3);
         let vel = ins.velocity.unwrap_or([0.0, 0.0, 0.0]);
         let t0 = ins.initial_temperature.unwrap_or(0.0);
-        let is_boundary = if ins.frozen.unwrap_or(false) { 1.0 } else { 0.0 };
         let bvel = ins.boundary_velocity.unwrap_or([0.0, 0.0, 0.0]);
+        let driven = bvel[0] != 0.0 || bvel[1] != 0.0 || bvel[2] != 0.0;
+        let is_boundary = if ins.frozen.unwrap_or(false) {
+            if driven { 2.0 } else { 1.0 }
+        } else {
+            0.0
+        };
 
         let xs = lattice_axis(ins.region_min[0], ins.region_max[0], ins.spacing);
         let ys = lattice_axis(ins.region_min[1], ins.region_max[1], ins.spacing);
         let zs = lattice_axis(ins.region_min[2], ins.region_max[2], ins.spacing);
+        let hydro = ins.hydrostatic_init.unwrap_or(false) && is_boundary <= 0.5;
+        let z_top = ins.region_max[2];
+        const G_STD: f64 = 9.81;
+        // At-rest lateral earth-pressure coefficient K_0 (elastic ν/(1-ν)
+        // clamped to the Drucker-Prager static yield cone √3(1-K_0)/(1+2K_0) ≤ μ_s).
+        let nu = (3.0 * params.k_bulk - 2.0 * params.g_shear)
+            / (2.0 * (3.0 * params.k_bulk + params.g_shear));
+        let k0_el = (nu / (1.0 - nu)).clamp(0.0, 1.0);
+        let sqrt3 = 3.0_f64.sqrt();
+        let k0_yield = ((sqrt3 - params.mu_s) / (sqrt3 + 2.0 * params.mu_s)).clamp(0.0, 1.0);
+        let k0 = k0_el.max(k0_yield);
 
         for &x in &xs {
             for &y in &ys {
@@ -154,6 +177,16 @@ pub fn sph_insert_atoms(
                     tag += 1;
                     let pos = [x, y, z];
                     if owns_position(&domain, &pos) {
+                        let (rho_i, p_i, s_i) = if hydro {
+                            let depth = (z_top - z).max(0.0);
+                            let sig_v = rho0 * G_STD * depth; // vertical overburden (-σ_zz)
+                            let p_h = (1.0 + 2.0 * k0) / 3.0 * sig_v;
+                            let s_h = (1.0 - k0) / 3.0 * sig_v;
+                            let rho_h = params.rho_c * (1.0 + p_h / params.k_bulk);
+                            (rho_h, p_h, [s_h, s_h, -2.0 * s_h, 0.0, 0.0, 0.0])
+                        } else {
+                            (rho0, p0, [0.0; 6])
+                        };
                         insert_particle(
                             &mut atom,
                             &registry,
@@ -161,8 +194,8 @@ pub fn sph_insert_atoms(
                             pos,
                             vel,
                             mass,
-                            rho0,
-                            p0,
+                            rho_i,
+                            p_i,
                             t0,
                             h,
                             is_boundary,
@@ -170,6 +203,14 @@ pub fn sph_insert_atoms(
                             mat_idx as u32,
                             tag,
                         );
+                        if hydro {
+                            let idx = atom.len() - 1;
+                            let mut sph = registry.expect_mut::<SphAtom>("hydrostatic_init");
+                            sph.dev_stress[idx] = s_i;
+                            sph.dev_stress_elastic[idx] = s_i;
+                            let dp_dz = -(1.0 + 2.0 * k0) / 3.0 * rho0 * G_STD;
+                            sph.grad_rho[idx] = [0.0, 0.0, dp_dz * params.rho_c / params.k_bulk];
+                        }
                     }
                 }
             }

@@ -93,14 +93,48 @@ pub struct SphAtom {
     #[forward]
     pub particle_mass: Vec<f64>,
     /// Boundary flag: 1.0 = frozen boundary particle (fixed in place, but still
-    /// participates in the SPH sums to support the fluid), 0.0 = free. Migrates
-    /// with the atom; not forwarded (only the freeze system reads it, on owners).
+    /// participates in the SPH sums to support the fluid), 0.0 = free. Forwarded
+    /// to ghosts so boundary extrapolation can distinguish fluid vs wall neighbors.
+    #[forward]
     pub is_boundary: Vec<f64>,
     /// Prescribed velocity for a boundary particle: `[0,0,0]` = static floor/wall;
     /// non-zero = a *driven rigid boundary* (e.g. a footpad penetrating at constant
     /// velocity). The freeze system pins boundary velocity to this and reads the
     /// net bed reaction on the driven set. Local (not forwarded).
     pub boundary_vel: Vec<[f64; 3]>,
+    /// Adami boundary-extrapolation scratch: sum of kernel weights `Σ_f W_wf`
+    /// from neighboring fluid particles; reset each step.
+    #[zero]
+    pub bnd_w_sum: Vec<f64>,
+    /// Adami boundary-extrapolation scratch: numerator
+    /// `Σ_f (p_f + ρ_f g·r_wf) W_wf`; reset each step.
+    #[zero]
+    pub bnd_p_num: Vec<f64>,
+    /// Adami boundary-extrapolation scratch: mirrored deviatoric stress numerator
+    /// `Σ_f s_f W_wf`; reset each step.
+    #[zero]
+    pub bnd_s_num: Vec<[f64; 6]>,
+    /// Renormalized effective-density gradient `⟨∇ρ_eff⟩^L` (kg/m⁴) for Marrone
+    /// et al. (2011) gradient-consistent δ-SPH density diffusion; forwarded to
+    /// ghosts so fluid-fluid pairs cancel arbitrary linear pressure/density
+    /// gradients (preserving sloped granular heaps where ∇p ≠ ρg).
+    #[forward]
+    pub grad_rho: Vec<[f64; 3]>,
+    /// Double-buffer scratch for `grad_rho` written during `sph_density_velgrad`
+    /// so neighbors read a consistent previous-step `grad_rho` across local and
+    /// MPI ghost particles; copied into `grad_rho` in `sph_integrate_density`.
+    #[zero]
+    pub grad_rho_next: Vec<[f64; 3]>,
+    /// Explicit interior-support flag for Marrone δ-SPH: `1.0` when the particle's
+    /// Bonet–Lok matrix satisfies `det(B_i) > 0.75`, `0.0` at free surfaces or
+    /// thin advancing toes. Forwarded to ghosts so fluid-fluid δ-SPH pairs gate
+    /// on geometric support rather than `grad_rho != [0, 0, 0]`.
+    #[forward]
+    pub grad_rho_valid: Vec<f64>,
+    /// Double-buffer scratch for `grad_rho_valid` written during
+    /// `sph_density_velgrad` and committed in `sph_integrate_density`.
+    #[zero]
+    pub grad_rho_valid_next: Vec<f64>,
 }
 
 impl Default for SphAtom {
@@ -125,6 +159,13 @@ impl SphAtom {
             particle_mass: Vec::new(),
             is_boundary: Vec::new(),
             boundary_vel: Vec::new(),
+            bnd_w_sum: Vec::new(),
+            bnd_p_num: Vec::new(),
+            bnd_s_num: Vec::new(),
+            grad_rho: Vec::new(),
+            grad_rho_next: Vec::new(),
+            grad_rho_valid: Vec::new(),
+            grad_rho_valid_next: Vec::new(),
         }
     }
 }
@@ -211,6 +252,11 @@ pub struct SphInsertConfig {
     /// e.g. a footpad penetrating at `[0, 0, -V]`. Default static (`[0,0,0]`).
     #[serde(default)]
     pub boundary_velocity: Option<[f64; 3]>,
+    /// If true, initialize fluid particles with hydrostatic density and pressure
+    /// `p(z) = ρ₀ g_mag (z_max − z)` (the physical pre-release state of a settled
+    /// granular column before gate lift). Default false (uniform `rest_density`).
+    #[serde(default)]
+    pub hydrostatic_init: Option<bool>,
 }
 
 /// The `[sph]` config section.
