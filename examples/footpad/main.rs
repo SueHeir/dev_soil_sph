@@ -27,7 +27,7 @@ struct SinkageLog(Vec<(f64, f64)>);
 /// Sample the plate reaction every 100 steps (runs after the freeze updates it).
 fn record(plate: Res<SphPlateForce>, mut log: ResMut<SinkageLog>, mut step: Local<u64>) {
     *step += 1;
-    if *step % 100 == 0 && plate.n > 0 {
+    if (*step).is_multiple_of(100) && plate.n > 0 {
         log.0.push((PLATE_Z0 - plate.z, plate.force[2]));
     }
 }

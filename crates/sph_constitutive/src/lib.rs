@@ -62,11 +62,11 @@ pub struct MaterialParams {
     pub rho_s: f64,
     /// Critical (close-packed) density ρ_c [kg/m³]; below it, stress-free.
     pub rho_c: f64,
-    /// Effective bulk modulus K [Pa] (weakly compressible, §3.2).
+    /// Effective bulk modulus K \[Pa\] (weakly compressible, §3.2).
     pub k_bulk: f64,
-    /// Elastic shear modulus G [Pa].
+    /// Elastic shear modulus G \[Pa\].
     pub g_shear: f64,
-    /// Grain diameter d [m].
+    /// Grain diameter d \[m\].
     pub d: f64,
     /// Coefficient of restitution e (kinetic-theory branch / dissipation). 0–1.
     pub restitution: f64,

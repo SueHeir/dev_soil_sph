@@ -33,7 +33,14 @@ jobs:
           repository: SueHeir/soil
           path: soil
 
+      - name: Install OpenMPI
+        run: |
+          sudo apt-get update
+          sudo apt-get install -y libopenmpi-dev openmpi-bin
+
       - uses: dtolnay/rust-toolchain@stable
+        with:
+          components: clippy
 
       - uses: Swatinem/rust-cache@v2
         with:
@@ -41,6 +48,20 @@ jobs:
 
       - name: Install validation plotting dependency
         run: python3 -m pip install --user matplotlib
+
+      - name: Clippy (workspace, all targets)
+        working-directory: dev_soil_sph
+        run: |
+          cargo clippy --workspace --all-targets -- -D warnings
+          cargo clippy --workspace --all-targets --features mpi_backend -- -D warnings
+
+      - name: Rustdoc (workspace, no warnings)
+        working-directory: dev_soil_sph
+        env:
+          RUSTDOCFLAGS: "-D warnings"
+        run: |
+          cargo doc --workspace --no-deps
+          cargo doc --workspace --no-deps --features mpi_backend
 
       - name: Build workspace
         working-directory: dev_soil_sph
@@ -52,4 +73,6 @@ jobs:
 
       - name: Run validation script
         working-directory: dev_soil_sph
+        env:
+          OMPI_MCA_rmaps_base_oversubscribe: "1"
         run: validation/run.sh
