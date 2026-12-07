@@ -88,19 +88,20 @@ fn is_static_boundary(flag: f64) -> bool {
     flag > 0.5 && flag < 1.5
 }
 
-/// Invert a 3×3 row-major matrix when well-conditioned (`det > 0.35`).
+/// Invert a 3×3 row-major matrix when well-conditioned (`det > 0.75`).
 /// Used for Bonet–Lok / Randles–Libersky kernel-gradient renormalization
-/// `B_i = Σ_j V_j (x_j − x_i) ⊗ ∇W_ij`: bulk (`det ≈ 1.0`) and flat free
-/// surfaces (`det ≈ 0.50`) receive 1st-order consistent renormalization, while
-/// thin 1-layer advancing toes and isolated particles (`det ≤ 0.35`) fall back
-/// to the identity matrix so extreme eigenvalues do not brake the runout front.
+/// `B_i = Σ_j V_j (x_j − x_i) ⊗ ∇W_ij`: true interior particles (`det ≈ 1.0`)
+/// receive 1st-order consistent renormalization for Marrone δ-SPH, while free
+/// surfaces (`det ≈ 0.50`) and thin advancing toes (`det ≤ 0.35`) return `None`
+/// so density diffusion never acts across under-supported free surfaces
+/// (Marrone et al. 2011 §2.2).
 #[inline]
 fn invert_3x3(m: &[f64; 9]) -> Option<[f64; 9]> {
     let c00 = m[4] * m[8] - m[5] * m[7];
     let c01 = m[5] * m[6] - m[3] * m[8];
     let c02 = m[3] * m[7] - m[4] * m[6];
     let det = m[0] * c00 + m[1] * c01 + m[2] * c02;
-    if det <= 0.35 {
+    if det <= 0.75 {
         return None;
     }
     let inv_det = 1.0 / det;
@@ -120,10 +121,12 @@ fn invert_3x3(m: &[f64; 9]) -> Option<[f64; 9]> {
 // ── Pass 1: density rate + velocity gradient (PreForce) ──────────────────────
 
 /// Marrone et al. (2011) gradient-consistent δ-SPH density-diffusion coefficient.
-/// Uses the renormalized density gradient `⟨∇ρ_eff⟩^L` so diffusion vanishes
-/// identically for any linear density/pressure field (preserving sloped granular
-/// heaps where `∇p ≠ ρg`) while damping acoustic/checkerboard density noise.
-const DELTA_SPH: f64 = 0.10;
+/// Uses the renormalized density gradient `⟨∇ρ_eff⟩^L` on interior connected
+/// fluid-fluid pairs (where both particles have a well-conditioned `B_i⁻¹`) so
+/// diffusion vanishes identically for any linear density/pressure field and
+/// never degrades to uncompensated Molteni–Colagrossi diffusion at free
+/// surfaces or thin advancing granular toes.
+const DELTA_SPH: f64 = 0.05;
 
 /// Gather pass: for each owner `i`, accumulate the continuity density rate
 /// `dρ/dt_i = Σⱼ mⱼ (vᵢ − vⱼ)·∇Wᵢⱼ` (plus Marrone et al. 2011 gradient-consistent
@@ -252,20 +255,24 @@ pub fn sph_density_velgrad(
             && sph.pressure[i] > 0.0
             && sph.pressure[j] > 0.0
         {
-            let r2 = dx[0] * dx[0] + dx[1] * dx[1] + dx[2] * dx[2];
-            let inv_r2 = 1.0 / (r2 + 0.01 * h * h);
-            let c_s = mat.sound_speed();
             let gi = sph.grad_rho[i];
             let gj = sph.grad_rho[j];
-            let coeff = 2.0 * (rho_eff_i - rho_eff_j) * inv_r2;
-            let psi_dot_gw = (coeff * dx[0] - (gi[0] + gj[0])) * gradw[0]
-                + (coeff * dx[1] - (gi[1] + gj[1])) * gradw[1]
-                + (coeff * dx[2] - (gi[2] + gj[2])) * gradw[2];
-            neumaier_add(
-                &mut drho_sum,
-                &mut drho_comp,
-                DELTA_SPH * h * c_s * vol_j * psi_dot_gw,
-            );
+            let gi_valid = gi[0] != 0.0 || gi[1] != 0.0 || gi[2] != 0.0;
+            let gj_valid = gj[0] != 0.0 || gj[1] != 0.0 || gj[2] != 0.0;
+            if gi_valid && gj_valid {
+                let r2 = dx[0] * dx[0] + dx[1] * dx[1] + dx[2] * dx[2];
+                let inv_r2 = 1.0 / (r2 + 0.01 * h * h);
+                let c_s = mat.sound_speed();
+                let coeff = 2.0 * (rho_eff_i - rho_eff_j) * inv_r2;
+                let psi_dot_gw = (coeff * dx[0] - (gi[0] + gj[0])) * gradw[0]
+                    + (coeff * dx[1] - (gi[1] + gj[1])) * gradw[1]
+                    + (coeff * dx[2] - (gi[2] + gj[2])) * gradw[2];
+                neumaier_add(
+                    &mut drho_sum,
+                    &mut drho_comp,
+                    DELTA_SPH * h * c_s * vol_j * psi_dot_gw,
+                );
+            }
         }
     }
     if let Some(prev) = cur_i {
