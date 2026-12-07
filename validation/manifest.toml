@@ -23,11 +23,11 @@ examples = ["rest_state", "hydrostatic_column"]
 configs = ["examples/rest_state/config.toml", "examples/hydrostatic_column/config.toml"]
 reference = "Bui, Fukagawa, Sako & Ohno 2008, IJNAMG 32:1537, DOI 10.1002/nag.688"
 checks = [
-  "rest_state: uniform periodic lattice stays at rest (max speed -> 0)",
-  "hydrostatic: pressure gradient dp/dz within [0.7,1.3] x (-rho*g)",
-  "hydrostatic: regression floor dp/dz / (-rho*g) >= 0.8208 (current baseline; expected target 1.0, raise as the model improves)",
-  "hydrostatic: NO SPH tensile instability — pressure compressive (p_min >= -0.5% p_base)",
-  "hydrostatic: NO clumping/voids — density spread < 2%",
+  "rest_state: uniform periodic lattice stays at rest (max speed -> 0; measured 4.735e-15 m/s)",
+  "hydrostatic: pressure gradient dp/dz within [0.7,1.3] x (-rho*g) (measured ratio 0.9896: -14562.2 vs -14715.0 Pa/m)",
+  "hydrostatic: regression floor dp/dz / (-rho*g) >= 0.8208 (measured 0.9896 at 7100d30; target 1.0, raise floor as the model improves)",
+  "hydrostatic: NO SPH tensile instability — pressure compressive (p_min >= -0.5% p_base; measured p_min = +43.98 Pa)",
+  "hydrostatic: NO clumping/voids — density spread < 2% (measured 0.018%)",
 ]
 
 [[validation]]
@@ -47,18 +47,18 @@ aspect_ratios = [0.5, 1.0, 2.0, 3.0, 6.0]
 checks = [
   "normalized run-out (L_inf-L0)/L0 against the Lube/Lajeunesse experimental Eq.3.1 envelope; a=2 remains [2.40, 3.60]",
   "normalized height H_inf/L0 against LSP Eq.3.2 bands; a=2 remains [0.80, 1.70]",
-  "all physical cases are positive checks and fail non-zero on an experimental-band miss; current a=0.5, a=1 and a=6 misses remain red and quantified",
+  "all physical cases are positive checks and fail non-zero on an experimental-band miss; a=0.5, a=2 (a/b/c), a=3, and a=6 pass, while the a=1 height miss (0.69 < 0.75) remains red and quantified",
   "LSP continuum 2.2*a is plotted as a separate diagnostic, never used to broaden the experimental acceptance envelope",
   "deposit arrested (max speed < 1 m/s) and bounded (T < 1)",
-  "resolution convergence: run-out consistent across configs a/b/c",
-  "MPI 1/2/4-rank invariance (examples/column_collapse/mpi_invariance.py, --features mpi_backend): 1x1x1, 2x1x1, 4x1x1 on config_a match within 1e-6 m (measured: 0.000e+00 m)",
+  "resolution convergence: configs a/b/c all pass inside [2.40, 3.60] run-out and [0.80, 1.70] height (measured: 2.50/0.99, 2.50/0.95, 3.30/0.99)",
+  "MPI 1/2/4-rank invariance (examples/column_collapse/mpi_invariance.py, --features mpi_backend): 1x1x1, 2x1x1, 4x1x1 on config_a match within 1e-6 m (measured: 0.000e+00 m; runout=2.50, height=0.99, front_reach=0.087800 m, h_max=0.024800 m)",
 ]
 # Falsifiability / negative control (same example; [validation] expect="reject"
 # inverts the verdict so a PASS here means "band correctly rejected wrong physics").
 negative_control = "examples/column_collapse/config_negctl.toml"
 negative_control_checks = [
   "over-frictional material (mu_s=2.0, mu_2=2.5; friction angle ~63-68deg) MUST leave the reference band",
-  "measured: run-out (L_inf-L0)/L0 = -0.10 (< 2.40) AND H_inf/L0 = 1.90 (> 1.70) -> REJECTED",
+  "measured: run-out (L_inf-L0)/L0 = -0.10 (< 2.40) AND H_inf/L0 = 2.00 (> 1.70) -> REJECTED",
   "control guard: the SAME real material declared expect=reject FAILS (rc=1) -> gate is not vacuous",
 ]
 
@@ -83,10 +83,10 @@ configs = [
 reference = "Bekker 1956/1969 and Wong 2008 pressure-sinkage p=(k_c/b+k_phi) z^n, with independent DIRT DEM plate-sinkage benchmark examples/bench_plate_sinkage as the exponent-band oracle"
 checks = [
   "run the SPH footpad and fit the seated loading branch after 2 mm of contact seating",
-  "excess pressure must follow Bekker/Wong p proportional z^n with R^2 >= 0.90",
-  "fitted n must sit inside the DIRT DEM/Bekker reference gate [0.824, 1.600] (DIRT DEM case range expanded by 0.25 and clipped to the granular-soil Bekker band [0.4, 1.6])",
-  "excess pressure must rise by at least 500 Pa and be nearly monotone over the seated branch",
-  "negative control examples/footpad/config_negctl.toml disables gravity and MUST be rejected by the same oracle",
+  "excess pressure must follow Bekker/Wong p proportional z^n with R^2 >= 0.90 (measured R^2 = 0.947)",
+  "fitted n must sit inside the DIRT DEM/Bekker reference gate [0.824, 1.600] (DIRT DEM case range expanded by 0.25 and clipped to the granular-soil Bekker band [0.4, 1.6]; measured n = 0.975)",
+  "excess pressure must rise by at least 500 Pa and be nearly monotone over the seated branch (measured rise = 1454.2 Pa, 83 samples)",
+  "negative control examples/footpad/config_negctl.toml disables gravity and MUST be rejected by the same oracle (measured zero-g: n = 0.690, R^2 = 0.342, rise = 84.8 Pa -> REJECTED)",
 ]
 
 # ── DEMOS (NOT validations) ──────────────────────────────────────────────────

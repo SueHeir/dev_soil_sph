@@ -46,11 +46,11 @@ artifact, not physics.
 
 | Check | Criterion | Measured |
 |---|---|---|
-| Rest state (no gravity, periodic lattice) | max speed → 0 | `1.4e-15 m/s` ✓ |
-| Hydrostatic gradient | `dp/dz` in `[0.7, 1.3] × (−ρg)` | ratio `0.8208` ✓ |
-| Hydrostatic gradient regression | ratio `≥ 0.8208` (target `1.0`; raise as the model improves) | ratio `0.8208` ✓ |
-| **No tensile instability** (Bui 2008) | `p_min ≥ −0.5% · ρgH` (compressive everywhere) | `p_min = +8.2 Pa` ✓ |
-| **No clumping / voids** (Bui 2008) | density spread `(ρ_max−ρ_min)/ρ < 2%` | `0.016%` ✓ |
+| Rest state (no gravity, periodic lattice) | max speed → 0 | `4.735e-15 m/s` ✓ |
+| Hydrostatic gradient | `dp/dz` in `[0.7, 1.3] × (−ρg)` | ratio `0.9896` ✓ |
+| Hydrostatic gradient regression | ratio `≥ 0.8208` (target `1.0`; raise as the model improves) | ratio `0.9896` ✓ |
+| **No tensile instability** (Bui 2008) | `p_min ≥ −0.5% · ρgH` (compressive everywhere) | `p_min = +43.98 Pa` ✓ |
+| **No clumping / voids** (Bui 2008) | density spread `(ρ_max−ρ_min)/ρ < 2%` | `0.018%` ✓ |
 
 ![hydrostatic column validation](../examples/hydrostatic_column/plots/hydrostatic_column_validation.svg)
 
@@ -67,18 +67,19 @@ periodic rest-state max speed against the zero reference and pass line, next to
 the hydrostatic pressure-gradient ratio against its pass band and regression
 floor.
 
-The pressure stays strictly positive from free surface to base and the density
-field is tight to 1 part in 6000 — dev_soil_sph's kernel/EOS combination does not trip the
-tensile instability on this problem, so no artificial-stress term is needed here.
+The pressure stays strictly positive from free surface to base (`p ∈ [43.98, 700.39] Pa`)
+and the density field is tight to `0.018%` — dev_soil_sph's kernel/EOS combination does not
+trip the tensile instability on this problem, so no artificial-stress term is needed here.
 (A code that *did* trip it would show negative `p_min` and a wide density spread,
 and this example would exit non-zero.)
 
 The broad `[0.7, 1.3]` hydrostatic band is the external-reference validation
-window. It is intentionally not the regression guard: today the fitted pressure
-gradient is still low (`dp/dz / -ρg = 0.8208`, about an 18% under-prediction), so
-`hydrostatic_column` also asserts a ratchet floor of `0.8208`. That floor should
-only move upward toward the physical target `1.0` as the SPH pressure-gradient
-accuracy improves.
+window. It is intentionally not the regression guard: `hydrostatic_column` also
+asserts a ratchet floor of `0.8208` (the earlier baseline before Adami boundary
+extrapolation and interior Marrone δ-SPH). With the refreshed `7100d30` physics,
+the fitted pressure gradient is `dp/dz = −14562.2 Pa/m` vs `−ρg = −14715.0 Pa/m`
+(`ratio = 0.9896`, within ~1% of the physical target `1.0`). That ratchet floor
+should only move upward toward `1.0`.
 
 ---
 
@@ -143,24 +144,28 @@ band is `H∞/L0 ∈ [0.8, 1.7]`.
 
 | Case | expectation | run-out band | measured run-out | height band | measured height | result |
 |---|---|---:|---:|---:|---:|---|
-| `a=0.5` | positive experimental check | `[0.60, 1.10]` | `0.10` | `[0.38, 0.62]` | `0.45` | **FAIL** |
-| `a=1` | positive experimental check | `[1.20, 2.20]` | `0.90` | `[0.75, 1.25]` | `0.83` | **FAIL** |
-| `a=2` | accept | `[2.40, 3.60]` | `2.50` | `[0.80, 1.70]` | `1.49` | PASS |
-| `a=3` | accept | `[3.95, 4.78]` | `4.10` | `[0.95, 2.02]` | `1.82` | PASS |
-| `a=6` | positive experimental check | `[6.27, 7.59]` | `8.70` | `[1.22, 2.66]` | `2.19` | **FAIL** |
+| `a=0.5` | positive experimental check | `[0.60, 1.10]` | `0.73` (`0.72` CSV) | `[0.38, 0.62]` | `0.50` | PASS |
+| `a=1` | positive experimental check | `[1.20, 2.20]` | `1.45` | `[0.75, 1.25]` | `0.69` | **FAIL** |
+| `a=2` | accept | `[2.40, 3.60]` | `2.50` | `[0.80, 1.70]` | `0.99` | PASS |
+| `a=3` | accept | `[3.95, 4.78]` | `4.10` | `[0.95, 2.02]` | `1.17` | PASS |
+| `a=6` | positive experimental check | `[6.27, 7.59]` | `7.10` | `[1.22, 2.66]` | `1.48` | PASS |
 
-The shallow cases under-run the experimental run-out band by `0.50 L0` (`a=0.5`)
-and `0.30 L0` (`a=1`).  The high case gives `8.70`, above the experimental upper
-bound `7.59`; the separate LSP continuum line is `13.20`.  Each is a failing
-positive check, so `validation/run.sh` exits non-zero until the model is fixed.
+With interior-only Marrone δ-SPH (`DELTA_SPH = 0.05`, explicit `grad_rho_valid`
+for `det(B_i) > 0.75`), Adami boundary extrapolation, and `AV = (0.08, 0.60)`,
+`a=0.5`, `a=2` (`a/b/c`), `a=3`, and `a=6` all sit inside their experimental
+run-out and height bands (at `a=6`, `7.10` is inside `[6.27, 7.59]`, below the
+separate LSP continuum line `13.20`). Only `a=1` deposit height (`0.69` vs
+`[0.75, 1.25]`, `0.06 L0` below the lower bound while run-out `1.45` is inside
+`[1.20, 2.20]`) remains an honest failing positive check, so `validation/run.sh`
+exits non-zero (5/6 gates PASS, 1/6 honest FAIL) without widening any band.
 
 **Measured, resolution study at a = 2:**
 
 | Config | spacing | particles | run-out `(L∞−L0)/L0` | height `H∞/L0` | result |
 |---|---|---|---|---|---|
-| `a` | 5.0 mm | 300  | **2.50** | 1.49 | PASS |
-| `b` | 3.3 mm | 900  | **2.50** | 1.32 | PASS |
-| `c` | 2.5 mm | 2400 | **2.50** | 1.32 | PASS |
+| `a` | 5.0 mm | 300  | **2.50** | 0.99 | PASS |
+| `b` | 3.3 mm | 900  | **2.50** | 0.95 | PASS |
+| `c` | 2.5 mm | 2400 | **3.30** | 0.99 | PASS |
 
 Each run also asserts the deposit **arrested** (max speed < 1 m/s) and stayed
 **bounded** (granular T < 1), so "matches the scaling" cannot be reached via a
@@ -183,8 +188,8 @@ this material, and FAILS iff the wrong physics slips through the band.
 
 | Case | material | run-out `(L∞−L0)/L0` | height `H∞/L0` | band verdict | run result |
 |---|---|---|---|---|---|
-| positive (`a`) | real granular `μ_s=0.38, μ_2=0.64` | `2.50` ∈ [2.40, 3.60] | `1.49` ∈ [0.8, 1.7] | **accept** | PASS |
-| **negative** (`negctl`) | over-frictional `μ_s=2.0, μ_2=2.5` | `−0.10` ✗ (< 2.40) | `1.90` ✗ (> 1.70) | **reject** | PASS (rejected) |
+| positive (`a`) | real granular `μ_s=0.38, μ_2=0.64` | `2.50` ∈ [2.40, 3.60] | `0.99` ∈ [0.8, 1.7] | **accept** | PASS |
+| **negative** (`negctl`) | over-frictional `μ_s=2.0, μ_2=2.5` | `−0.10` ✗ (< 2.40) | `2.00` ✗ (> 1.70) | **reject** | PASS (rejected) |
 
 ![column-collapse measured-vs-reference bands](../examples/column_collapse/plots/column_collapse_reference_bands.png)
 
@@ -211,12 +216,12 @@ Built with `--features mpi_backend` and run on `config_a.toml` across `1x1x1`,
 
 | Ranks | Layout | `n_fluid` | run-out | height | `front_reach` (m) | `h_max` (m) | `profile_Linf` vs 1-rank | result |
 |---:|---|---:|---:|---:|---:|---:|---:|---|
-| 1 | `1x1x1` | 300 | `2.50` | `1.49` | `0.088800` | `0.037300` | `0.000e+00 m` | PASS |
-| 2 | `2x1x1` | 300 | `2.50` | `1.49` | `0.088800` | `0.037300` | `0.000e+00 m` | PASS |
-| 4 | `4x1x1` | 300 | `2.50` | `1.49` | `0.088800` | `0.037300` | `0.000e+00 m` | PASS |
+| 1 | `1x1x1` | 300 | `2.50` | `0.99` | `0.087800` | `0.024800` | `0.000e+00 m` | PASS |
+| 2 | `2x1x1` | 300 | `2.50` | `0.99` | `0.087800` | `0.024800` | `0.000e+00 m` | PASS |
+| 4 | `4x1x1` | 300 | `2.50` | `0.99` | `0.087800` | `0.024800` | `0.000e+00 m` | PASS |
 
-All three rank counts also match identically in `max_speed = 3.973e-1 m/s` and
-`max_t = 7.631e-5 m²/s²`. Results are recorded in
+All three rank counts also match identically in `max_speed = 8.126e-2 m/s` and
+`max_t = 5.609e-6 m²/s²`. Results are recorded in
 `examples/column_collapse/plots/column_collapse_mpi_invariance.csv`.
 
 ---
@@ -244,11 +249,11 @@ expanded by `0.25` to the granular-soil Bekker band `0.4 <= n <= 1.6`.
 
 | Check | Criterion | Measured |
 |---|---|---|
-| Seated pressure-sinkage exponent | `n in [0.824, 1.600]` | `n = 0.957` ✓ |
-| Power-law fit quality | `R^2 >= 0.90` | `R^2 = 0.960` ✓ |
-| Excess pressure rise | `>= 500 Pa` | `1577 Pa` ✓ |
-| Seated branch monotonicity | no drop larger than 2% sample-to-sample | PASS ✓ |
-| Negative control | zero-gravity case must be rejected by the same oracle | REJECTED ✓ |
+| Seated pressure-sinkage exponent | `n in [0.824, 1.600]` | `n = 0.975` ✓ |
+| Power-law fit quality | `R^2 >= 0.90` | `R^2 = 0.947` ✓ |
+| Excess pressure rise | `>= 500 Pa` | `1454.2 Pa` ✓ |
+| Seated branch monotonicity | no drop larger than 2% sample-to-sample | PASS (83 samples) ✓ |
+| Negative control | zero-gravity case must be rejected by the same oracle | REJECTED (`n = 0.690`, `R^2 = 0.342`, `rise = 84.8 Pa`) ✓ |
 
 ![footpad pressure-sinkage validation](../examples/footpad/plots/footpad_bekker_validation.png)
 
@@ -280,6 +285,10 @@ yet check against an independent oracle, not because it is disposable.
 
 ## Stack revalidation log
 
+- **2026-12-07** (`7100d30` / `0fcd6ba`, `grass` `becbc61e`, `soil` `3c274b68`, hosts `Elizabeths-Mac-Mini-2` and `Elizabeths-Mac-Mini` / `aarch64-apple-darwin`, `rustc 1.100.1`):
+  - Refreshed validation ledger after Adami boundary extrapolation, interior-only Marrone δ-SPH (`DELTA_SPH = 0.05`, explicit `grad_rho_valid` for `det(B_i) > 0.75`), `AV = (0.08, 0.60)`, static/driven boundary separation, and register Neumaier compensated summation.
+  - `cargo test --release --workspace` (33 unit tests passed; 1 doc-test passed, 2 ignored), `cargo clippy --workspace --all-targets -- -D warnings` (PASS), and `RUSTDOCFLAGS="-D warnings" cargo doc --workspace --no-deps` (PASS).
+  - `validation/run.sh`: **5/6 gates PASS, 1/6 honest FAIL**: `rest_state` (`4.735e-15 m/s`), `hydrostatic_column` (`ratio = 0.9896`, `p_min = +43.98 Pa`, `ρ spread = 0.018%`), `simple_shear_mu_i`, `footpad` (`n = 0.975`, `R^2 = 0.947`, `rise = 1454.2 Pa`; zero-g rejected), and `column_collapse` MPI 1/2/4-rank invariance (`0.000e+00 m` bit-exact) all PASS; `column_collapse` aspect sweep passes `a=0.5`, `a=2` (`a/b/c`), `a=3`, `a=6`, and `negctl`, leaving only `a=1` height (`0.69 < 0.75`) as an honest FAIL.
 - **2026-12-07** (`grass` `becbc61e`, `soil` `3c274b68`, host `elizabeth-hpc` / `x86_64-unknown-linux-gnu`; Mac minis `mini-1` and `mini-2` were at 100% disk capacity so execution fell back to `qsub -q build` on `elizabeth-hpc`):
   - Updated `sph_atom` insertion to SOIL's transactional `ParticleStore::push_default_local` facade with globally deterministic tags/counts and switched `.nlocal`/`.natoms` field reads to accessor methods.
   - All 31 workspace unit tests and 1 doc-test pass.
@@ -293,10 +302,12 @@ yet check against an independent oracle, not because it is disposable.
   *band* (linear vs. power-law regime, plus material scatter across sand/rice/
   sugar/beads), which is why the pass window is `[2.40, 3.60]` rather than a
   single number. The band is the *published* scatter, not a loosened tolerance.
-- **The sweep now covers `a = 0.5, 1, 2, 3, 6`; it is presently a failing
-  validation, not a claimed successful reproduction.** The current
-  SPH/free-surface discretization under-runs Eq. 3.1 at `a=0.5` and `a=1`.
-- **High `a` is quantified, not hidden.** At `a=6`, dev_soil_sph over-runs the
-  Lube/Lajeunesse power-law envelope by `1.11 L0` relative to its upper fit, while
-  still under-running the LSP continuum line by `4.50 L0`. The figure keeps both
-  references visible.
+- **The sweep covers `a = 0.5, 1, 2, 3, 6`; `a=1` deposit height remains an
+  honest failing validation, not a claimed full reproduction.** While `a=0.5`,
+  `a=2` (`a/b/c`), `a=3`, `a=6`, and `negctl` all pass, `a=1` lands at height
+  `0.69` vs `[0.75, 1.25]` (`0.06 L0` below the Lube sand linear lower bound,
+  while run-out `1.45` is inside `[1.20, 2.20]`).
+- **High `a` is quantified alongside both references.** At `a=6`, dev_soil_sph
+  sits inside the Lube/Lajeunesse power-law envelope (`7.10` in `[6.27, 7.59]`,
+  height `1.48` in `[1.22, 2.66]`), while remaining below the separate LSP
+  continuum diagnostic line (`13.20`). The figure keeps both references visible.
