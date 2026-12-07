@@ -125,6 +125,16 @@ pub struct SphAtom {
     /// MPI ghost particles; copied into `grad_rho` in `sph_integrate_density`.
     #[zero]
     pub grad_rho_next: Vec<[f64; 3]>,
+    /// Explicit interior-support flag for Marrone δ-SPH: `1.0` when the particle's
+    /// Bonet–Lok matrix satisfies `det(B_i) > 0.75`, `0.0` at free surfaces or
+    /// thin advancing toes. Forwarded to ghosts so fluid-fluid δ-SPH pairs gate
+    /// on geometric support rather than `grad_rho != [0, 0, 0]`.
+    #[forward]
+    pub grad_rho_valid: Vec<f64>,
+    /// Double-buffer scratch for `grad_rho_valid` written during
+    /// `sph_density_velgrad` and committed in `sph_integrate_density`.
+    #[zero]
+    pub grad_rho_valid_next: Vec<f64>,
 }
 
 impl Default for SphAtom {
@@ -154,6 +164,8 @@ impl SphAtom {
             bnd_s_num: Vec::new(),
             grad_rho: Vec::new(),
             grad_rho_next: Vec::new(),
+            grad_rho_valid: Vec::new(),
+            grad_rho_valid_next: Vec::new(),
         }
     }
 }

@@ -100,6 +100,8 @@ fn insert_particle(
     sph.bnd_s_num[i] = [0.0; 6];
     sph.grad_rho[i] = [0.0; 3];
     sph.grad_rho_next[i] = [0.0; 3];
+    sph.grad_rho_valid[i] = 0.0;
+    sph.grad_rho_valid_next[i] = 0.0;
 }
 
 /// Setup system: fill each `[[sph.insert]]` block with a lattice of particles.

@@ -122,10 +122,10 @@ fn invert_3x3(m: &[f64; 9]) -> Option<[f64; 9]> {
 
 /// Marrone et al. (2011) gradient-consistent δ-SPH density-diffusion coefficient.
 /// Uses the renormalized density gradient `⟨∇ρ_eff⟩^L` on interior connected
-/// fluid-fluid pairs (where both particles have a well-conditioned `B_i⁻¹`) so
-/// diffusion vanishes identically for any linear density/pressure field and
-/// never degrades to uncompensated Molteni–Colagrossi diffusion at free
-/// surfaces or thin advancing granular toes.
+/// fluid-fluid pairs (where both particles have a well-conditioned `B_i⁻¹`,
+/// `det(B_i) > 0.75`) so diffusion vanishes identically for any linear
+/// density/pressure field and never degrades to uncompensated Molteni–Colagrossi
+/// diffusion at free surfaces or thin advancing granular toes.
 const DELTA_SPH: f64 = 0.05;
 
 /// Gather pass: for each owner `i`, accumulate the continuity density rate
@@ -180,8 +180,10 @@ pub fn sph_density_velgrad(
                 sph.grad_rho_next[idx][d] =
                     gr_raw[0] * b_inv[d] + gr_raw[1] * b_inv[3 + d] + gr_raw[2] * b_inv[6 + d];
             }
+            sph.grad_rho_valid_next[idx] = 1.0;
         } else {
             sph.grad_rho_next[idx] = [0.0; 3];
+            sph.grad_rho_valid_next[idx] = 0.0;
         }
     };
 
@@ -254,25 +256,23 @@ pub fn sph_density_velgrad(
             && sph.is_boundary[j] <= 0.5
             && sph.pressure[i] > 0.0
             && sph.pressure[j] > 0.0
+            && sph.grad_rho_valid[i] > 0.5
+            && sph.grad_rho_valid[j] > 0.5
         {
             let gi = sph.grad_rho[i];
             let gj = sph.grad_rho[j];
-            let gi_valid = gi[0] != 0.0 || gi[1] != 0.0 || gi[2] != 0.0;
-            let gj_valid = gj[0] != 0.0 || gj[1] != 0.0 || gj[2] != 0.0;
-            if gi_valid && gj_valid {
-                let r2 = dx[0] * dx[0] + dx[1] * dx[1] + dx[2] * dx[2];
-                let inv_r2 = 1.0 / (r2 + 0.01 * h * h);
-                let c_s = mat.sound_speed();
-                let coeff = 2.0 * (rho_eff_i - rho_eff_j) * inv_r2;
-                let psi_dot_gw = (coeff * dx[0] - (gi[0] + gj[0])) * gradw[0]
-                    + (coeff * dx[1] - (gi[1] + gj[1])) * gradw[1]
-                    + (coeff * dx[2] - (gi[2] + gj[2])) * gradw[2];
-                neumaier_add(
-                    &mut drho_sum,
-                    &mut drho_comp,
-                    DELTA_SPH * h * c_s * vol_j * psi_dot_gw,
-                );
-            }
+            let r2 = dx[0] * dx[0] + dx[1] * dx[1] + dx[2] * dx[2];
+            let inv_r2 = 1.0 / (r2 + 0.01 * h * h);
+            let c_s = mat.sound_speed();
+            let coeff = 2.0 * (rho_eff_i - rho_eff_j) * inv_r2;
+            let psi_dot_gw = (coeff * dx[0] - (gi[0] + gj[0])) * gradw[0]
+                + (coeff * dx[1] - (gi[1] + gj[1])) * gradw[1]
+                + (coeff * dx[2] - (gi[2] + gj[2])) * gradw[2];
+            neumaier_add(
+                &mut drho_sum,
+                &mut drho_comp,
+                DELTA_SPH * h * c_s * vol_j * psi_dot_gw,
+            );
         }
     }
     if let Some(prev) = cur_i {
@@ -294,6 +294,7 @@ pub fn sph_integrate_density(atoms: Res<Atom>, registry: Res<AtomDataRegistry>) 
     let dt = atoms.dt;
     for i in 0..atoms.nlocal() as usize {
         sph.grad_rho[i] = sph.grad_rho_next[i];
+        sph.grad_rho_valid[i] = sph.grad_rho_valid_next[i];
         if is_static_boundary(sph.is_boundary[i]) {
             continue;
         }
@@ -511,11 +512,12 @@ pub fn sph_boundary_extrapolate(
 
 // ── Pass 2: momentum (Force) ─────────────────────────────────────────────────
 
-/// Monaghan artificial-viscosity coefficients (linear, quadratic). Provides the
-/// small numerical shock/acoustic damping that stabilizes WCSPH while letting
-/// physical μ(I) friction govern the dissipation (`docs/physics-design.md` §4).
-const AV_ALPHA: f64 = 0.10;
-const AV_BETA: f64 = 0.20;
+/// Monaghan artificial-viscosity coefficients (linear, quadratic). Provides
+/// small numerical shock/acoustic damping alongside interior Marrone δ-SPH
+/// (`DELTA_SPH = 0.05`) while letting physical μ(I) friction govern the
+/// dissipation (`docs/physics-design.md` §4).
+const AV_ALPHA: f64 = 0.08;
+const AV_BETA: f64 = 0.60;
 
 /// Gather pass: stress-divergence force plus Monaghan artificial viscosity.
 /// For each owner `i`,
