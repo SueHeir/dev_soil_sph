@@ -127,66 +127,137 @@ fn main() {
             .get_resource_ref::<DumpRegistry>()
             .expect("DumpRegistry (PrintPlugin)");
         dump.register_scalar("density", |a, r| {
-            r.expect::<SphAtom>("dump").density[..a.nlocal as usize].to_vec()
+            r.expect::<SphAtom>("dump").density[..a.nlocal() as usize].to_vec()
         });
         dump.register_scalar("pressure", |a, r| {
-            r.expect::<SphAtom>("dump").pressure[..a.nlocal as usize].to_vec()
+            r.expect::<SphAtom>("dump").pressure[..a.nlocal() as usize].to_vec()
         });
         dump.register_scalar("temperature", |a, r| {
-            r.expect::<SphAtom>("dump").temperature[..a.nlocal as usize].to_vec()
+            r.expect::<SphAtom>("dump").temperature[..a.nlocal() as usize].to_vec()
         });
         dump.register_scalar("is_boundary", |a, r| {
-            r.expect::<SphAtom>("dump").is_boundary[..a.nlocal as usize].to_vec()
+            r.expect::<SphAtom>("dump").is_boundary[..a.nlocal() as usize].to_vec()
         });
         dump.register_scalar("speed", |a, _r| {
-            (0..a.nlocal as usize)
+            (0..a.nlocal() as usize)
                 .map(|i| {
                     let v = a.vel[i];
                     (v[0] * v[0] + v[1] * v[1] + v[2] * v[2]).sqrt()
                 })
                 .collect()
         });
-        dump.register_vector("velocity", |a, _r| a.vel[..a.nlocal as usize].to_vec());
+        dump.register_vector("velocity", |a, _r| a.vel[..a.nlocal() as usize].to_vec());
     }
+
+    // Deposit diagnostics reduced across MPI ranks inside a resource-aware
+    // cleanup callback, which GRASS runs *before* CommunicationPlugin's
+    // `finalize_mpi` cleanup.
+    struct ReducedDeposit {
+        is_root: bool,
+        r0: f64,
+        a: f64,
+        span: f64,
+        nbins: usize,
+        profile: Vec<f64>,
+        front_reach: f64,
+        max_speed: f64,
+        max_t: f64,
+        n_fluid: usize,
+        output_dir: Option<String>,
+        expect_reject: bool,
+    }
+    const DX_BIN: f64 = 0.005; // fixed physical bin width
+    const H_TOE: f64 = 0.005; // deposit-edge height threshold (robust runout)
+
+    let reduced = std::rc::Rc::new(std::cell::RefCell::new(None::<ReducedDeposit>));
+    let reduced_slot = std::rc::Rc::clone(&reduced);
+    app.add_cleanup_with_app(move |app| {
+        let atoms = app.get_resource_ref::<Atom>().expect("Atom");
+        let registry = app
+            .get_resource_ref::<AtomDataRegistry>()
+            .expect("registry");
+        let sph = registry.expect::<SphAtom>("collapse post-check");
+        let n = atoms.nlocal() as usize;
+
+        let config = app.get_resource_ref::<Config>().expect("Config");
+        let (r0, h0) = column_geometry(&config);
+        let a = h0 / r0;
+        let span = domain_span(&config) - DX_BIN; // keep profile bins away from fixed x walls
+        let nbins = (2.0 * span / DX_BIN) as usize;
+        let expect_reject_flag = expect_reject(&config);
+        let output_dir = app
+            .get_resource_ref::<Input>()
+            .and_then(|i| i.output_dir.clone());
+
+        let mut profile = vec![0.0f64; nbins];
+        let mut front_reach = 0.0f64; // max |x| of any fluid particle (incl. stragglers)
+        let mut max_speed = 0.0f64;
+        let mut max_t = 0.0f64;
+        let mut n_fluid = 0usize;
+        for i in 0..n {
+            if sph.is_boundary[i] > 0.5 {
+                continue;
+            }
+            n_fluid += 1;
+            let x = atoms.pos[i][0];
+            front_reach = front_reach.max(x.abs());
+            let b = (((x + span) / DX_BIN) as usize).min(nbins - 1);
+            profile[b] = profile[b].max(atoms.pos[i][2]);
+            let v = atoms.vel[i];
+            max_speed = max_speed.max((v[0] * v[0] + v[1] * v[1] + v[2] * v[2]).sqrt());
+            max_t = max_t.max(sph.temperature[i]);
+        }
+
+        let comm = app.get_resource_ref::<CommResource>().expect("CommResource");
+        let is_root = comm.rank() == 0;
+        if comm.size() > 1 {
+            n_fluid = comm.all_reduce_sum_f64(n_fluid as f64).round() as usize;
+            front_reach = -comm.all_reduce_min_f64(-front_reach);
+            max_speed = -comm.all_reduce_min_f64(-max_speed);
+            max_t = -comm.all_reduce_min_f64(-max_t);
+            for h in &mut profile {
+                *h = -comm.all_reduce_min_f64(-*h);
+            }
+        }
+
+        *reduced_slot.borrow_mut() = Some(ReducedDeposit {
+            is_root,
+            r0,
+            a,
+            span,
+            nbins,
+            profile,
+            front_reach,
+            max_speed,
+            max_t,
+            n_fluid,
+            output_dir,
+            expect_reject: expect_reject_flag,
+        });
+    });
 
     app.start();
 
-    // ── Analyze the deposit ──────────────────────────────────────────────────
-    let atoms = app.get_resource_ref::<Atom>().expect("Atom");
-    let registry = app
-        .get_resource_ref::<AtomDataRegistry>()
-        .expect("registry");
-    let sph = registry.expect::<SphAtom>("collapse post-check");
-    let n = atoms.nlocal as usize;
+    // ── Analyze the deposit (after MPI_Finalize has cleanly run) ────────────
+    let dep = reduced
+        .borrow_mut()
+        .take()
+        .expect("deposit reduction cleanup must run during app.start()");
+    let ReducedDeposit {
+        is_root,
+        r0,
+        a,
+        span,
+        nbins,
+        profile,
+        front_reach,
+        max_speed,
+        max_t,
+        n_fluid,
+        output_dir,
+        expect_reject: expect_reject_flag,
+    } = dep;
 
-    // Deposit profile on a RESOLUTION-INDEPENDENT grid: fixed bin width over the
-    // declared domain span, surface height (max z) per bin.
-    const DX_BIN: f64 = 0.005; // fixed physical bin width
-    const H_TOE: f64 = 0.005; // deposit-edge height threshold (robust runout)
-    let config = app.get_resource_ref::<Config>().expect("Config");
-    let (r0, h0) = column_geometry(&config);
-    let a = h0 / r0;
-    let span = domain_span(&config) - DX_BIN; // keep profile bins away from fixed x walls
-    let nbins = (2.0 * span / DX_BIN) as usize;
-
-    let mut profile = vec![0.0f64; nbins];
-    let mut front_reach = 0.0f64; // max |x| of any fluid particle (incl. stragglers)
-    let mut max_speed = 0.0f64;
-    let mut max_t = 0.0f64;
-    let mut n_fluid = 0;
-    for i in 0..n {
-        if sph.is_boundary[i] > 0.5 {
-            continue;
-        }
-        n_fluid += 1;
-        let x = atoms.pos[i][0];
-        front_reach = front_reach.max(x.abs());
-        let b = (((x + span) / DX_BIN) as usize).min(nbins - 1);
-        profile[b] = profile[b].max(atoms.pos[i][2]);
-        let v = atoms.vel[i];
-        max_speed = max_speed.max((v[0] * v[0] + v[1] * v[1] + v[2] * v[2]).sqrt());
-        max_t = max_t.max(sph.temperature[i]);
-    }
     let bin_x = |b: usize| -> f64 { -span + (b as f64 + 0.5) * DX_BIN };
     let h_max = profile.iter().cloned().fold(0.0, f64::max);
     // Robust runout = furthest |x| where the deposit is still ≥ H_TOE thick.
@@ -200,16 +271,15 @@ fn main() {
     };
 
     // Write the profile CSV (x, h) for overlay vs DEM / between resolutions.
-    if let Some(dir) = app
-        .get_resource_ref::<Input>()
-        .and_then(|i| i.output_dir.clone())
-    {
-        let mut s = String::from("x,h\n");
-        for b in 0..nbins {
-            s.push_str(&format!("{:.5},{:.5}\n", bin_x(b), profile[b]));
+    if is_root {
+        if let Some(dir) = output_dir {
+            let mut s = String::from("x,h\n");
+            for b in 0..nbins {
+                s.push_str(&format!("{:.5},{:.5}\n", bin_x(b), profile[b]));
+            }
+            let _ = std::fs::write(format!("{dir}/profile.csv"), s);
+            println!("(deposit profile written to {dir}/profile.csv)");
         }
-        let _ = std::fs::write(format!("{dir}/profile.csv"), s);
-        println!("(deposit profile written to {dir}/profile.csv)");
     }
 
     // Optional DEM/reference overlay: set SPH_DEM_PROFILE=path.csv (x,h rows) to
@@ -249,25 +319,27 @@ fn main() {
     let hinf_n = h_max / r0; // H∞/L0
     let (hinf_lo, hinf_hi) = height_band(a);
 
-    println!("\n=== column_collapse result ===");
-    println!("fluid particles: {n_fluid}   aspect ratio a = H0/L0 = {a:.2}");
-    println!("runout toe (h≥{H_TOE}): {toe:.4} m   front reach (max|x|): {front_reach:.4} m");
-    println!(
-        "normalized runout (L∞−L0)/L0: {runout_n:.2}   \
-         (Lube/Lajeunesse band at this a: [{runout_lo:.2}, {runout_hi:.2}], LSP 2011 Eq.3.1)"
-    );
-    println!(
-        "normalized height  H∞/L0:     {hinf_n:.2}   (LSP 2011 Eq.3.2 band: [{hinf_lo:.2}, {hinf_hi:.2}])"
-    );
-    println!(
-        "deposit height:   h(0)={:.4}  h(.5r∞)={:.4}  h(.8r∞)={:.4}  h_max={h_max:.4}",
-        h_at(0.0),
-        h_at(0.5),
-        h_at(0.8)
-    );
-    println!("max fluid speed:  {max_speed:.3e} m/s");
-    println!("max granular T:   {max_t:.3e} m²/s²  (seed was 1e-5 → grew where it sheared)");
-    println!("OVITO frames:     <output>/dump/*.lammpstrj");
+    if is_root {
+        println!("\n=== column_collapse result ===");
+        println!("fluid particles: {n_fluid}   aspect ratio a = H0/L0 = {a:.2}");
+        println!("runout toe (h≥{H_TOE}): {toe:.4} m   front reach (max|x|): {front_reach:.4} m");
+        println!(
+            "normalized runout (L∞−L0)/L0: {runout_n:.2}   \
+             (Lube/Lajeunesse band at this a: [{runout_lo:.2}, {runout_hi:.2}], LSP 2011 Eq.3.1)"
+        );
+        println!(
+            "normalized height  H∞/L0:     {hinf_n:.2}   (LSP 2011 Eq.3.2 band: [{hinf_lo:.2}, {hinf_hi:.2}])"
+        );
+        println!(
+            "deposit height:   h(0)={:.4}  h(.5r∞)={:.4}  h(.8r∞)={:.4}  h_max={h_max:.4}",
+            h_at(0.0),
+            h_at(0.5),
+            h_at(0.8)
+        );
+        println!("max fluid speed:  {max_speed:.3e} m/s");
+        println!("max granular T:   {max_t:.3e} m²/s²  (seed was 1e-5 → grew where it sheared)");
+        println!("OVITO frames:     <output>/dump/*.lammpstrj");
+    }
 
     // Numeric acceptance vs the cited references: run-out AND deposit height fall
     // in the experimental 2-D envelope, the flow arrested (did not blow up), and
@@ -289,40 +361,54 @@ fn main() {
     // (run-out or height leaves the cited envelope), and FAILS iff the wrong
     // physics slipped through the band (which would prove the gate is vacuous).
     // Anything other than "reject" (incl. absent) is a normal positive check.
-    let expect_reject = expect_reject(&config);
-    if expect_reject {
-        println!("\n=== NEGATIVE CONTROL (config declares [validation] expect = \"reject\") ===");
+    let ok = if expect_reject_flag {
+        if is_root {
+            println!("\n=== NEGATIVE CONTROL (config declares [validation] expect = \"reject\") ===");
+        }
         if !matches_scaling {
-            let why = if !runout_ok {
-                "run-out"
-            } else {
-                "deposit height"
-            };
-            println!(
-                "PASS: reference band correctly REJECTED the deliberately-wrong material \
-                 ({why} out of envelope: runout {runout_n:.2} want [{runout_lo:.2},{runout_hi:.2}], \
-                 height {hinf_n:.2} want [{hinf_lo:.2},{hinf_hi:.2}]).\n\
-                 The Lube/LSP gate is falsifiable — it fails on non-granular physics."
-            );
+            if is_root {
+                let why = if !runout_ok {
+                    "run-out"
+                } else {
+                    "deposit height"
+                };
+                println!(
+                    "PASS: reference band correctly REJECTED the deliberately-wrong material \
+                     ({why} out of envelope: runout {runout_n:.2} want [{runout_lo:.2},{runout_hi:.2}], \
+                     height {hinf_n:.2} want [{hinf_lo:.2},{hinf_hi:.2}]).\n\
+                     The Lube/LSP gate is falsifiable — it fails on non-granular physics."
+                );
+            }
+            true
         } else {
-            eprintln!(
-                "FAIL: negative control was NOT rejected — wrong physics landed INSIDE the \
-                 cited band (runout {runout_n:.2} in [{runout_lo:.2},{runout_hi:.2}], \
-                 height {hinf_n:.2} in [{hinf_lo:.2},{hinf_hi:.2}]). The gate is vacuous."
-            );
-            std::process::exit(1);
+            if is_root {
+                eprintln!(
+                    "FAIL: negative control was NOT rejected — wrong physics landed INSIDE the \
+                     cited band (runout {runout_n:.2} in [{runout_lo:.2},{runout_hi:.2}], \
+                     height {hinf_n:.2} in [{hinf_lo:.2},{hinf_hi:.2}]). The gate is vacuous."
+                );
+            }
+            false
         }
     } else if matches_scaling && arrested && bounded {
-        println!(
-            "PASS: run-out {runout_n:.2} and height {hinf_n:.2} match the Lube 2005 / LSP 2011\n\
-             2-D column-collapse scalings; deposit arrested and bounded"
-        );
+        if is_root {
+            println!(
+                "PASS: run-out {runout_n:.2} and height {hinf_n:.2} match the Lube 2005 / LSP 2011\n\
+                 2-D column-collapse scalings; deposit arrested and bounded"
+            );
+        }
+        true
     } else {
-        eprintln!(
-            "FAIL: runout_ok={runout_ok} ({runout_n:.2} want [{runout_lo:.2},{runout_hi:.2}]), \
-             height_ok={height_ok} ({hinf_n:.2} want [{hinf_lo:.2},{hinf_hi:.2}]), \
-             arrested={arrested} (vmax {max_speed:.2e}), bounded={bounded} (Tmax {max_t:.2e})"
-        );
+        if is_root {
+            eprintln!(
+                "FAIL: runout_ok={runout_ok} ({runout_n:.2} want [{runout_lo:.2},{runout_hi:.2}]), \
+                 height_ok={height_ok} ({hinf_n:.2} want [{hinf_lo:.2},{hinf_hi:.2}]), \
+                 arrested={arrested} (vmax {max_speed:.2e}), bounded={bounded} (Tmax {max_t:.2e})"
+            );
+        }
+        false
+    };
+    if !ok {
         std::process::exit(1);
     }
 }

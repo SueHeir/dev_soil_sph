@@ -51,3 +51,20 @@ and passes when the same a=2 experimental band rejects it.
 
 `config_negctl.toml` is an over-frictional wrong-physics case. It must be
 rejected by the same `a=2` band, proving the gate is capable of failing.
+
+## MPI 1/2/4-rank invariance
+
+Verify domain-decomposition invariance across `1x1x1`, `2x1x1`, and `4x1x1`
+rank layouts on `config_a.toml`:
+
+```bash
+source ~/projects/.build-env
+$BENCH_PYTHON examples/column_collapse/mpi_invariance.py
+```
+
+Measured on `elizabeth-hpc` (`x86_64-unknown-linux-gnu`) against `grass`
+`becbc61e` and `soil` `3c274b68`: `n_fluid = 300`, `runout_n = 2.50`,
+`height_n = 1.49`, `front_reach = 0.088800 m`, `h_max = 0.037300 m`,
+`max_speed = 3.973e-1 m/s`, `max_t = 7.631e-5 m²/s²`, with `0.000e+00 m`
+profile difference across 1, 2, and 4 ranks (**PASS**). Summary CSV:
+`plots/column_collapse_mpi_invariance.csv`.

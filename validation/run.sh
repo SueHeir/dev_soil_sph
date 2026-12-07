@@ -2,17 +2,20 @@
 # dev_soil_sph validation set — one-command, skeptic-facing runner.
 #
 # Builds and runs ONLY the validation examples (rest_state, hydrostatic_column,
-# column_collapse aspect sweep + a/b/c resolution check, and the μ(I) return-map recovery), each of which asserts
-# a NUMERIC pass/fail against an external reference (Bui 2008 tensile stability;
-# Lube 2005 / Lagrée-Staron-Popinet 2011 run-out & deposit scalings; Jop-Forterre-
-# Pouliquen 2006 / GDR MiDi 2004 μ(I) constants). Any FAIL exits non-zero.
+# column_collapse aspect sweep + a/b/c resolution check + MPI 1/2/4-rank
+# invariance, μ(I) return-map recovery, and footpad bearing/sinkage), each of
+# which asserts a NUMERIC pass/fail against an external reference (Bui 2008
+# tensile stability; Lube 2005 / Lagrée-Staron-Popinet 2011 run-out & deposit
+# scalings; Jop-Forterre-Pouliquen 2006 / GDR MiDi 2004 μ(I) constants;
+# Bekker/Wong & DIRT DEM plate sinkage). Any FAIL exits non-zero.
 #
-# The demoted demos (haff_cooling, shear_heating, conduction_test, footpad,
+# The demoted demos (haff_cooling, shear_heating, conduction_test,
 # defluidization) are intentionally NOT run here — see validation/manifest.toml.
 #
 # Usage:  source ~/projects/.build-env && validation/run.sh
 set -uo pipefail
 cd "$(dirname "$0")/.."   # repo root
+BENCH_PYTHON="${BENCH_PYTHON:-python3}"
 
 pass=0; fail=0
 run() { # <name> <config> <extra-run-args...>
@@ -73,6 +76,8 @@ run_script column_collapse_aspect_sweep examples/column_collapse/sweep.py
 run_noarg simple_shear_mu_i
 # This is an independent external Bekker/Wong + DIRT DEM gate, not a demo.
 run_script footpad_bearing_sinkage examples/footpad/sweep.py
+# MPI 1/2/4-rank domain-decomposition invariance gate for column_collapse (config_a).
+run_script column_collapse_mpi_invariance examples/column_collapse/mpi_invariance.py
 
 echo "=========================================="
 echo "validation set: $pass passed, $fail failed"
