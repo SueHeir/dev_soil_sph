@@ -274,8 +274,8 @@ fn main() {
     if is_root {
         if let Some(dir) = output_dir {
             let mut s = String::from("x,h\n");
-            for b in 0..nbins {
-                s.push_str(&format!("{:.5},{:.5}\n", bin_x(b), profile[b]));
+            for (b, &h) in profile.iter().enumerate().take(nbins) {
+                s.push_str(&format!("{:.5},{:.5}\n", bin_x(b), h));
             }
             let _ = std::fs::write(format!("{dir}/profile.csv"), s);
             println!("(deposit profile written to {dir}/profile.csv)");

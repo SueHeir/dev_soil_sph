@@ -32,9 +32,9 @@ fn main() {
     }
     let mut rho_min = f64::INFINITY;
     let mut rho_max = f64::NEG_INFINITY;
-    for i in 0..n {
-        rho_min = rho_min.min(sph.density[i]);
-        rho_max = rho_max.max(sph.density[i]);
+    for &rho in sph.density.iter().take(n) {
+        rho_min = rho_min.min(rho);
+        rho_max = rho_max.max(rho);
     }
 
     println!("\n=== rest_state result ===");
