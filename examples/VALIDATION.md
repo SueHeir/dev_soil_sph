@@ -23,7 +23,7 @@ declarative manifest and runner (`validation/run.sh`).
 
 | Gate | Example(s) | Evidence tier | Pass band | Measured (`Elizabeths-Mac-Mini-2`, `arm64`) | Verdict |
 |---|---|---|---|---|---|
-| Rest state & hydrostatic stability | [`rest_state`](rest_state), [`hydrostatic_column`](hydrostatic_column) | Analytical + literature stability criterion (Bui et al. 2008) | `dp/dz / (-ρg) ∈ [0.7, 1.3]` (floor `≥ 0.8208`), `p_min ≥ -3.31 Pa`, density spread `< 2%` | rest state preserved; hydrostatic `dp/dz ≈ −ρg` (`≥ 0.8208` floor), compressive throughout, no clumping | **PASS** |
+| Rest state & hydrostatic stability | [`rest_state`](rest_state), [`hydrostatic_column`](hydrostatic_column) | Analytical + literature stability criterion (Bui et al. 2008) | `dp/dz / (-ρg) ∈ [0.7, 1.3]` (floor `≥ 0.9800`), `p_min ≥ -3.31 Pa`, density spread `< 2%` | rest state `4.735e-15 m/s`; hydrostatic ratio `0.9896` (`≥ 0.9800` floor), `p_min = +43.98 Pa`, density spread `0.018%` | **PASS** |
 | μ(I) return-map recovery | [`simple_shear_mu_i`](simple_shear_mu_i/README.md) | Empirical flow law (Jop, Forterre & Pouliquen 2006; GDR MiDi 2004) | `(μ_s, μ_2, I_0)` within 2% of `(0.380, 0.640, 0.280)`, max residual `≤ 5e-3`, RMS `≤ 2e-3`, I-collapse `≤ 5e-3` | all 6 checks PASS | **PASS** |
 | Footpad bearing/sinkage | [`footpad`](footpad/README.md) | Empirical law + cross-code DEM (Bekker 1956/1969; Wong 2008; DIRT DEM) | `n ∈ [0.824, 1.600]`, `R² ≥ 0.90`, rise `≥ 500 Pa`, monotone, zero-g rejected | `n = 0.975`, `R² = 0.947`, rise `1454.2 Pa`, zero-g rejected (`n = 0.690`, `R² = 0.342`) | **PASS** |
 | Column collapse MPI invariance | [`column_collapse/mpi_invariance.py`](column_collapse/mpi_invariance.py) | Verification (1/2/4-rank `1x1x1`, `2x1x1`, `4x1x1` on `config_a`) | `profile_Linf ≤ 1e-6 m`, metric diffs `≤ 1e-6`, speed/T rel diff `≤ 1e-4` | `0.000e+00` bit-exact across 1, 2, 4 ranks (`runout_n = 2.50`, `height_n = 0.99`) | **PASS** |
@@ -36,12 +36,11 @@ declarative manifest and runner (`validation/run.sh`).
 **Evidence tier:** Analytical hydrostatic balance (`dp/dz = −ρg`) + Bui et al.
 (2008) tensile-instability criterion.
 
-- `rest_state`: **PASS** (periodic lattice remains at rest).
-- `hydrostatic_column`: **PASS** (`validation/run.sh`: hydrostatic gradient
-  `dp/dz ≈ −ρg` within `[0.7, 1.3]` and above the `0.8208` regression floor,
-  compressive throughout, and no particle clumping; prior `d74c34c` run on the
-  same Mac measured `dp/dz = -14455.8 Pa/m` vs expected `-14715.0 Pa/m`,
-  `ratio = 0.9824`, `p ∈ [43.40, 695.05] Pa`).
+- `rest_state`: **PASS** (periodic lattice remains at rest; max speed `4.735e-15 m/s`).
+- `hydrostatic_column`: **PASS** (`dp/dz = -14562.2 Pa/m` vs expected `-14715.0 Pa/m`,
+  `ratio = 0.9896` within `[0.7, 1.3]` and above the tightened `0.9800` regression
+  floor, compressive throughout with `p ∈ [43.98, 700.39] Pa`, and density spread
+  `0.018% < 2%`).
 
 ![rest-state and hydrostatic validation](rest_state/plots/rest_hydrostatic_validation.png)
 

@@ -13,6 +13,8 @@ mpi_backend = ["sph_core/mpi_backend"]
 
 [dependencies]
 sph_core = { path = "crates/sph_core" }
+
+[dev-dependencies]
 # Pure constitutive core — used directly by the `simple_shear_mu_i` element test,
 # which drives the return map in isolation (no App / substrate).
 sph_constitutive = { path = "crates/sph_constitutive" }

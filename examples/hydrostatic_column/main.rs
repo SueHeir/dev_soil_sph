@@ -28,7 +28,7 @@ fn main() {
 
     const G: f64 = 9.81;
     const RHO_REF: f64 = 1500.0;
-    const GRADIENT_RATIO_REGRESSION_FLOOR: f64 = 0.8208;
+    const GRADIENT_RATIO_REGRESSION_FLOOR: f64 = 0.9800;
     const GRADIENT_RATIO_TARGET: f64 = 1.0;
 
     // Collect fluid particles (non-boundary): (z, pressure, density, speed).

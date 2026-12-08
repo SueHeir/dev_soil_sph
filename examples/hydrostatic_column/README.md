@@ -29,6 +29,8 @@ Pressure slab means are compared with the hydrostatic reference, the accepted
 `0.7-1.3 x -rho*g` gradient band, and the regression floor; the same run also
 shows the tensile-instability pressure and density-spread gates passing.
 
-Latest measured result: `dp/dz / (-rho*g) = 0.8208`, `p_min = 8.21 Pa`
-against the `-3.31 Pa` limit, density spread `0.016%` against the `2%` limit.
-Exit 0 = PASS, nonzero = FAIL.
+Latest measured result (`Elizabeths-Mac-Mini-2`, `arm64`, `7100d30` physics):
+`dp/dz = -14562.2 Pa/m` vs `-rho*g = -14715.0 Pa/m` (`dp/dz / (-rho*g) = 0.9896`,
+regression floor `>= 0.9800`), `p_min = 43.98 Pa` (`p in [43.98, 700.39] Pa`)
+against the `-3.31 Pa` limit, density spread `0.018%` against the `2%` limit,
+max fluid speed `1.261e-3 m/s`. Exit 0 = PASS, nonzero = FAIL.

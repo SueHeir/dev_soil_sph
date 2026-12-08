@@ -48,7 +48,7 @@ artifact, not physics.
 |---|---|---|
 | Rest state (no gravity, periodic lattice) | max speed → 0 | `4.735e-15 m/s` ✓ |
 | Hydrostatic gradient | `dp/dz` in `[0.7, 1.3] × (−ρg)` | ratio `0.9896` ✓ |
-| Hydrostatic gradient regression | ratio `≥ 0.8208` (target `1.0`; raise as the model improves) | ratio `0.9896` ✓ |
+| Hydrostatic gradient regression | ratio `≥ 0.9800` (target `1.0`; raised from `0.8208`) | ratio `0.9896` ✓ |
 | **No tensile instability** (Bui 2008) | `p_min ≥ −0.5% · ρgH` (compressive everywhere) | `p_min = +43.98 Pa` ✓ |
 | **No clumping / voids** (Bui 2008) | density spread `(ρ_max−ρ_min)/ρ < 2%` | `0.018%` ✓ |
 
@@ -75,11 +75,12 @@ and this example would exit non-zero.)
 
 The broad `[0.7, 1.3]` hydrostatic band is the external-reference validation
 window. It is intentionally not the regression guard: `hydrostatic_column` also
-asserts a ratchet floor of `0.8208` (the earlier baseline before Adami boundary
-extrapolation and interior Marrone δ-SPH). With the refreshed `7100d30` physics,
-the fitted pressure gradient is `dp/dz = −14562.2 Pa/m` vs `−ρg = −14715.0 Pa/m`
-(`ratio = 0.9896`, within ~1% of the physical target `1.0`). That ratchet floor
-should only move upward toward `1.0`.
+asserts a ratchet floor of `0.9800` (raised from the earlier `0.8208` baseline
+before Adami boundary extrapolation and interior Marrone δ-SPH). With the
+refreshed `7100d30` physics, the fitted pressure gradient is
+`dp/dz = −14562.2 Pa/m` vs `−ρg = −14715.0 Pa/m` (`ratio = 0.9896`, within ~1%
+of the physical target `1.0`). That ratchet floor should only move upward toward
+`1.0`.
 
 ---
 
