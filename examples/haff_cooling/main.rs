@@ -1,8 +1,8 @@
-//! DEMO (not a validation) — self-consistent showcase, excluded from the dev_sph
-//! validation set (see validation/README.md). Its PASS/FAIL is a smoke check
-//! against dev_soil_sph itself, not an independent reference.
+//! DEMO (not a validation) — self-consistent showcase, excluded from the
+//! external validation set (see `examples/VALIDATION.md`). Its PASS/FAIL is a
+//! smoke check against `dev_soil_sph` itself, not an independent reference.
 //!
-//! Haff cooling — the first granular-temperature milestone (`physics-design.md` §11).
+//! Haff cooling — the first granular-temperature milestone (KT branch).
 //!
 //! A homogeneous dilute granular gas (Φ = 0.4, below ρ_c so only the collisional
 //! KT branch is active) with no gravity and no shear. The granular temperature

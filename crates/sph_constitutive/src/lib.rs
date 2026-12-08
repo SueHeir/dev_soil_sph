@@ -1,26 +1,67 @@
 //! dev_soil_sph — granular constitutive core.
 //!
-//! Pure, substrate-free. Implements the Dunatunga–Kamrin elasto-viscoplastic
-//! stress update with a μ(I) Drucker–Prager yield and density-based tension-free
-//! separation, as specified in `docs/physics-design.md` §3. The public entry
-//! point is the per-particle update [`update_stress`]:
-//! `(s_n, L, ρ, dt, params) → StressOut { s_{n+1}, p, σ }`.
+//! Pure, substrate-free. Implements the Dunatunga–Kamrin (2015) elasto-viscoplastic
+//! stress update with a Jop / GDR MiDi μ(I) Drucker–Prager yield, density-based
+//! tension-free separation, and a Lun et al. (1984) / Gidaspow kinetic-theory
+//! collisional branch. The public entry points are [`update_stress`] (contact
+//! branch) and [`two_branch_stress`] (enduring-contact + collisional KT).
 //!
-//! The update is a **pure function** — no I/O, no globals, no neighbor coupling
-//! — so `sph_physics` can call it per particle inside a SOIL system and so it is
-//! unit-testable in isolation (the App. B verification, `docs/physics-design.md`
-//! §8.1, lives in `tests` below).
+//! The updates are **pure functions** — no I/O, no globals, no neighbor coupling —
+//! so `sph_physics` calls them per particle inside a SOIL system and they are
+//! unit-testable in isolation (including the Dunatunga–Kamrin 2015 App. B RK4
+//! convergence verification in the crate tests).
+//!
+//! ## Governing constitutive equations
+//!
+//! 1. **Three-phase master switch & granular EOS** (Dunatunga & Kamrin 2015 Eq. 2.7):
+//!    below the critical (close-packed) density `ρ_c`, grains lose enduring contact
+//!    and carry zero contact stress (`p = 0`, `s = 0`). Above `ρ_c`,
+//!    `p(ρ) = K (ρ/ρ_c − 1)`, where `K = ρ_c c_s²` is chosen for weak
+//!    compressibility (`c_s ≥ 10 v_max`, Mach ≲ 0.1, density fluctuations ≲ 1%).
+//! 2. **Hypoelastic predictor + μ(I) return map** (Dunatunga & Kamrin 2015 §3.2;
+//!    Jop, Forterre & Pouliquen 2006; GDR MiDi 2004):
+//!    with strain rate `D = ½(L + Lᵀ)`, spin `W = ½(L − Lᵀ)`, deviatoric rate
+//!    `D' = D − ⅓(tr D) I`, and inertial number `I = γ̇ᵖ d √ρ_s / √p`,
+//!    `μ(I) = μ_s + (μ_2 − μ_s) / (I_0 / I + 1)`.
+//!    A Jaumann trial deviator `s^tr = s^n + Δt (2 G D' + s^n W − W s^n)` is
+//!    elastic if `τ̄^tr ≤ μ_s p`; otherwise it is radially rescaled onto the yield
+//!    surface using the cancellation-safe quadratic root
+//!    `τ̄^{n+1} = 2 H / (B + √(B² − 4 H))`.
+//! 3. **Two-branch stress with granular temperature** (`σ = σ_KT(T, Φ) + σ_contact(Φ)`):
+//!    when granular temperature `T = ⅓⟨δv²⟩ > 0`, the collisional branch adds
+//!    Carnahan–Starling pressure `p_KT = ρ T [1 + 2(1 + e) Φ g_0(Φ)]` and
+//!    viscous deviatoric stress `τ_KT = 2 η_KT(ρ, T) D'` (Lun et al. 1984 /
+//!    Gidaspow) without feeding rate-dependent viscous stress back into the
+//!    persistent hypoelastic contact state.
+//!
+//! ## Literature calibration anchors (glass beads & granular media)
+//!
+//! | Source | Material | `μ_s` | `μ_2` | `I_0` | `ρ_s` (kg/m³) | Notes |
+//! |---|---|---|---|---|---|---|
+//! | Jop et al. (2006), DOI `10.1038/nature04801` | Glass beads | `0.382` | `0.643` | `0.279` | — | Inclined-plane calibration |
+//! | Dunatunga & Kamrin (2015), DOI `10.1017/jfm.2015.383` | Glass beads | `0.3819` | `0.6435` | (in `ξ`) | `2450` | `ρ_c = 1500`, `ν = 0.3` |
+//! | Salehizadeh & Shafiei (2019), DOI `10.1007/s10035-019-0886-6` | Glass beads | `0.382` | `0.643` | `0.279` | `2500` | `Φ_c = 0.60` |
+//! | Lagrée, Staron & Popinet (2011), DOI `10.1017/jfm.2011.335` | 2D DEM disks | `0.32` | `0.60` | `0.40` | — | Best-fit column collapse |
+//! | Bui et al. (2008), DOI `10.1002/nag.688` | Al bars / soil | `φ = 19.8°` | — | — | `1850–2650` | Drucker–Prager, `c = 0` |
+//! | GDR MiDi (2004), DOI `10.1140/epje/i2003-10153-0` | Dense granular | — | — | — | — | Inertial-number `I` framework |
+//!
+//! Additional background references for SPH regularization and intrusion regimes:
+//! Minatti & Paris (2015, DOI `10.1016/j.apm.2014.05.034`), Szewc (2016/17,
+//! DOI `10.1007/s10035-016-0684-3`), Agarwal et al. (2021,
+//! DOI `10.1126/sciadv.abe0631`; 2023, DOI `10.1073/pnas.2214017120`), and
+//! Lun, Savage, Jeffrey & Chepurniy (1984) / Garzó & Dufty (1999) for KT
+//! transport coefficients.
 //!
 //! ## Conventions
-//! - **float64 everywhere** (mandated, §1: viscosity/stiffness span >5 orders).
-//! - **Compression-positive pressure**: `p = -⅓ tr σ`; tension is `p < 0` and is
-//!   not sustained (separation, §3.1).
+//! - **float64 everywhere** (mandated: viscosity/stiffness span >5 orders, Szewc 2016).
+//! - **Compression-positive pressure**: `p = -⅓ tr σ`; tension (`p < 0`) is not
+//!   sustained by the contact branch (tension-free separation).
 //! - Tensors are full 3D. Symmetric tensors (deviatoric stress, strain rate) are
 //!   stored as `[f64; 6]` in the order `[xx, yy, zz, xy, xz, yz]`. The velocity
 //!   gradient `L = ∇v` is a general `[f64; 9]` in row-major order
 //!   `[xx, xy, xz, yx, yy, yz, zx, zy, zz]`.
 //!
-//! All symmetric-tensor algebra is hand-rolled (std-only, no external crates),
+//! All symmetric-tensor algebra is hand-rolled (`std`-only, no external crates),
 //! matching the sibling stack's `[f64; 3]` array-math style.
 
 #![forbid(unsafe_code)]
@@ -79,14 +120,15 @@ impl MaterialParams {
         3.0 * (1.0 - 2.0 * nu) / (2.0 * (1.0 + nu)) * k_bulk
     }
 
-    /// Glass-bead v0 parameter set (`docs/physics-design.md` §7).
+    /// Glass-bead v0 parameter set (Jop, Forterre & Pouliquen 2006; Dunatunga &
+    /// Kamrin 2015).
     ///
-    /// μ_s = 0.38, μ_2 = 0.64, I_0 = 0.28, ρ_s = 2500, ρ_c = 1500, ν = 0.3,
-    /// d = 0.5 mm.
+    /// `μ_s = 0.38`, `μ_2 = 0.64`, `I_0 = 0.28`, `ρ_s = 2500 kg/m³`,
+    /// `ρ_c = 1500 kg/m³` (`Φ_c = 0.60`), `ν = 0.3`, `d = 0.5 mm`, `e = 0.7`.
     ///
-    /// **Choice of K.** The true glass bulk modulus (~40 GPa) would cripple the
-    /// explicit timestep, so we use the *smallest* K consistent with weak
-    /// compressibility (§3.2): pick a target sound speed and set
+    /// **Choice of `K`.** The true glass bulk modulus (~40 GPa) would cripple the
+    /// explicit timestep, so we use the *smallest* `K` consistent with weak
+    /// compressibility: pick a target sound speed and set
     /// `K = ρ_c · c_s²`. For a v0 column-collapse regime with `v_max ≈ 5 m/s`
     /// we want `c_s ≥ 10 v_max = 50 m/s` (Mach ≲ 0.1, density fluctuations
     /// ≲ 1%). Taking `c_s = 50 m/s` gives
@@ -384,7 +426,7 @@ pub fn update_stress(
 }
 
 // ---------------------------------------------------------------------------
-// Kinetic-theory (collisional) branch + granular temperature (physics-design §11)
+// Kinetic-theory (collisional) branch + granular temperature
 // ---------------------------------------------------------------------------
 
 /// Carnahan–Starling pair-correlation at contact `g₀(Φ)`.
@@ -493,7 +535,7 @@ pub fn kt_production_rate(rho: f64, t: f64, l: &[f64; 9], params: &MaterialParam
     4.0 * eta * d2 / (3.0 * rho)
 }
 
-/// Assembled two-branch stress (`physics-design.md` §11.1).
+/// Assembled two-branch stress (`σ = σ_KT(T, Φ) + σ_contact(Φ)`).
 #[derive(Clone, Copy, Debug, PartialEq)]
 pub struct TwoBranchStress {
     /// The persistent enduring-contact deviatoric stress `s_contact` — store this

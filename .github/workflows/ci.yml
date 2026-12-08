@@ -71,8 +71,8 @@ jobs:
         working-directory: dev_soil_sph
         run: cargo test --workspace
 
-      - name: Run validation script
+      - name: Run validation suite (green gates incl. MPI invariance)
         working-directory: dev_soil_sph
         env:
           OMPI_MCA_rmaps_base_oversubscribe: "1"
-        run: validation/run.sh
+        run: python3 examples/ci_validation.py --suite full

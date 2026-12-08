@@ -6,7 +6,7 @@
 //! - [`SphAtom`] — the per-particle SPH column (smoothing length, density,
 //!   pressure, deviatoric stress, and the per-step accumulators), registered via
 //!   SOIL's `AtomData` derive. The `#[forward]`/`#[zero]` attributes encode the
-//!   communication contract (see `docs/architecture.md` §3).
+//!   MPI halo-communication contract.
 //! - [`SphMaterialTable`] — named granular materials, each a
 //!   [`sph_constitutive::MaterialParams`], loaded from `[[sph.materials]]`.
 //! - [`SphAtomPlugin`] — registers the column + material table.
@@ -42,7 +42,7 @@ pub use insert::*;
 
 // ── Per-particle SPH column ──────────────────────────────────────────────────
 
-/// Per-particle SPH extension data (`docs/architecture.md` §3).
+/// Per-particle SPH extension data.
 ///
 /// Communication contract (the field attributes are load-bearing, not cosmetic):
 /// - `#[forward]` — replicated owner→ghost each step; values a neighbor must read
@@ -71,9 +71,9 @@ pub struct SphAtom {
     /// (not forwarded; only the constitutive reads it, on owners).
     pub dev_stress_elastic: Vec<[f64; 6]>,
     /// Granular temperature `T = ⅓⟨δv²⟩` (m²/s²) — the collisional-branch state
-    /// variable (`physics-design.md` §11). Persistent; read by neighbors (for
-    /// their `σ_KT` and the future conduction Laplacian). Defaults to 0 → the
-    /// collisional branch is off and behaviour reduces to the v0 contact model.
+    /// variable. Persistent; read by neighbors (for their `σ_KT` and the
+    /// conduction Laplacian). Defaults to 0 → the collisional branch is off and
+    /// behaviour reduces to the v0 contact model.
     #[forward]
     pub temperature: Vec<f64>,
     /// Velocity gradient `L = ∇v` (row-major `[f64; 9]`), accumulated in the

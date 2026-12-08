@@ -1,28 +1,45 @@
 //! # sph_physics — the per-step SPH pipeline
 //!
-//! The dev_soil_sph physics tier's per-timestep work, riding the SOIL substrate. Unlike
-//! DEM's single pairwise-contact pass, SPH needs **two neighbor passes** with a
-//! per-particle constitutive update and a halo exchange between them
-//! (`docs/architecture.md` §4):
+//! The `dev_soil_sph` physics tier's per-timestep work, riding the SOIL substrate.
+//! Unlike DEM's single pairwise-contact pass, SPH needs **two neighbor passes**
+//! with a per-particle constitutive update and an explicit intra-step halo
+//! exchange (`soil_core::forward_comm_borders`) between them:
 //!
 //! ```text
-//! PreForce: sph_density_velgrad   (gather: dρ/dt and L = ∇v from neighbors)
+//! PreForce: sph_density_velgrad   (gather: dρ/dt, L = ∇v, and interior δ-SPH ∇ρ)
+//!         → sph_conduction        (gather: Brookshaw/Cleary harmonic-mean ∇·(κ∇T) using step-start ρⁿ)
 //!         → sph_integrate_density (ρ += dρ/dt · dt)
-//!         → sph_constitutive_update (p = EOS(ρ); μ(I) return map → dev_stress)
-//!         → forward_comm_borders   ★ push fresh ρ, p, σ to ghosts
-//! Force  : sph_momentum           (gather: dv/dt = Σ mⱼ(σᵢ/ρᵢ² + σⱼ/ρⱼ²)·∇W)
+//!         → sph_temperature_update(DT/Dt = P − Γ + (2/3ρ)∇·(κ∇T))
+//!         → sph_constitutive_update (p = EOS(ρ); two-branch μ(I) + KT stress; Adami static-wall extrapolation)
+//!         → forward_comm_borders   ★ push fresh ρ, p, σ, T, grad_rho_valid to ghosts
+//! Force  : sph_momentum           (gather: dv/dt = Σ mⱼ(σᵢ/ρᵢ² + σⱼ/ρⱼ² − Πᵢⱼ I)·∇W + boundary repulsion/friction)
 //! ```
 //!
-//! ## Gather formulation
-//! Uses the **full neighbor list** (`[neighbor] newton = false`): each owner `i`
-//! sums over all its neighbors `j` (local or ghost) and writes only `i`, so no
-//! reverse communication is needed and each pass is self-contained. The systems
-//! assert `!neighbor.newton`.
-//!
-//! ## v0 simplifications
-//! - 3D Wendland C2 kernel, uniform smoothing length per particle.
-//! - Continuity density (ρ carried as integrated state).
-//! - Body force (gravity) is added separately (e.g. `dirt_fixes::GravityPlugin`).
+//! ## Discretization notes (SPH primer)
+//! - **Difference vs. symmetric forms:** continuity (`dρ/dt`) and velocity
+//!   gradient (`L = ∇v`) use the difference form `(v_j − v_i) ⊗ ∇W_ij`, which
+//!   vanishes identically for constant fields; momentum uses the symmetric form
+//!   `m_j (σ_i/ρ_i² + σ_j/ρ_j²) · ∇W_ij` so pairwise forces are antisymmetric
+//!   and linear/angular momentum are conserved.
+//! - **Gather formulation:** uses the **full neighbor list** (`[neighbor] newton = false`):
+//!   each owner `i` sums over all its neighbors `j` (local or ghost) using
+//!   allocation-free register Neumaier compensated summation and writes only `i`,
+//!   eliminating reverse-communication timing conflicts and MPI neighbor-order drift.
+//!   The systems assert `!neighbor.newton`.
+//! - **Continuity density + interior Marrone δ-SPH:** density is carried as
+//!   integrated state (avoiding free-surface kernel-deficiency underestimates of
+//!   summation density). Interior particles with well-conditioned Bonet–Lok
+//!   renormalization matrix `det(B_i) > 0.75` apply Marrone et al. (2011) δ-SPH
+//!   density diffusion (`DELTA_SPH = 0.05`) to suppress acoustic pressure noise
+//!   without acting across under-supported free surfaces.
+//! - **Boundary treatment:** static frozen boundaries (`is_boundary == 1.0`) use
+//!   Adami et al. (2012) hydrostatic pressure/stress extrapolation; driven rigid
+//!   boundaries (`is_boundary == 2.0`, e.g. a penetrating footpad) retain
+//!   continuity density and constitutive stress.
+//! - **Kernel & timestep:** 3D Wendland C2 kernel (`sph_kernel::Kernel::Dim3`),
+//!   explicit symplectic Velocity Verlet (`soil_verlet`) constrained by sound CFL
+//!   (`Δt ≤ 0.25 h / c_s`) and body-force (`Δt ≤ 0.25 √(h / |a|)`) limits.
+//!   Gravity is added by [`SphGravityPlugin`].
 
 // Index-based loops are intentional for the small fixed-size tensor algebra.
 #![allow(clippy::needless_range_loop)]
@@ -360,10 +377,9 @@ pub fn sph_conduction(atoms: Res<Atom>, neighbor: Res<Neighbor>, registry: Res<A
 
 // ── Granular-temperature update (PreForce, after density integration) ────────
 
-/// Evolve the granular temperature `T` (`physics-design.md` §11.2). v0 scaffolding:
-/// the **homogeneous** balance `dT/dt = −Γ` (inelastic collisional cooling →
-/// Haff's law). Production (`σ_KT : D`) and conduction (`∇·κ∇T`) are later
-/// increments — flagged below. Per-particle; clamps `T ≥ 0`.
+/// Evolve the granular temperature `T` via `DT/Dt = P − Γ + (2/3ρ)∇·(κ∇T)`
+/// (collisional shear production, inelastic Haff cooling, and Brookshaw/Cleary
+/// harmonic-mean conduction). Per-particle; clamps `T ≥ 0`.
 pub fn sph_temperature_update(
     atoms: Res<Atom>,
     registry: Res<AtomDataRegistry>,
@@ -515,7 +531,7 @@ pub fn sph_boundary_extrapolate(
 /// Monaghan artificial-viscosity coefficients (linear, quadratic). Provides
 /// small numerical shock/acoustic damping alongside interior Marrone δ-SPH
 /// (`DELTA_SPH = 0.05`) while letting physical μ(I) friction govern the
-/// dissipation (`docs/physics-design.md` §4).
+/// dissipation.
 const AV_ALPHA: f64 = 0.08;
 const AV_BETA: f64 = 0.60;
 

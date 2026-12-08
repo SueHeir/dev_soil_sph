@@ -1,5 +1,5 @@
 //! DEMO (not a validation) — self-consistent operator unit check, excluded from
-//! the dev_sph validation set (see validation/README.md). It checks the SPH
+//! the external validation set (see `examples/VALIDATION.md`). It checks the SPH
 //! Laplacian against its own analytic form, not an independent reference.
 //!
 //! Conduction operator test — checks the SPH Laplacian for `∇·(κ∇T)`.

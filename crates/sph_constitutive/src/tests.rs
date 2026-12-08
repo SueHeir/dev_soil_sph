@@ -1,12 +1,11 @@
 //! Unit tests for the granular constitutive update.
 //!
-//! Gate #1 (`docs/physics-design.md` §8.1, the Dunatunga–Kamrin App. B
-//! verification): drive a single material point with a prescribed velocity-
-//! gradient history `L(t)` (simple shear → isotropic compression → extension),
-//! integrate the *same* constitutive ODE with an independent 4th-order
-//! Runge–Kutta reference at very small `dt`, and assert the forward
-//! [`update_stress`] scheme converges to the RK4 reference at first order in
-//! `dt` (error halves when `dt` halves).
+//! Dunatunga & Kamrin (2015) Appendix B single-point verification: drive a
+//! single material point with a prescribed velocity-gradient history `L(t)`
+//! (simple shear → isotropic compression → extension), integrate the *same*
+//! constitutive ODE with an independent 4th-order Runge–Kutta reference at very
+//! small `dt`, and assert the forward [`update_stress`] scheme converges to the
+//! RK4 reference at first order in `dt` (error halves when `dt` halves).
 //!
 //! Plus focused tests: separation (`ρ < ρ_c → σ = 0`), pure elastic step below
 //! yield (stress equals the trial), and pure shear steady state
