@@ -20,7 +20,6 @@ PLOT_PATH = PLOT_DIR / "rest_hydrostatic_validation.png"
 REST_SPEED_TOL = 1.0e-2
 HYDRO_RATIO_LO = 0.7
 HYDRO_RATIO_HI = 1.3
-HYDRO_REGRESSION_FLOOR = 0.8208
 HYDRO_RATIO_TARGET = 1.0
 
 
@@ -53,6 +52,9 @@ def main() -> int:
 
     max_speed = require_float(r"^max speed:\s+([0-9.eE+-]+) m/s", rest_out, "rest max speed")
     hydro_ratio = require_float(r"ratio = ([0-9.eE+-]+)", hydro_out, "hydrostatic ratio")
+    hydro_floor = require_float(
+        r"ratio >= ([0-9.eE+-]+)", hydro_out, "hydrostatic regression floor"
+    )
     hydro_speed = require_float(
         r"max fluid speed: ([0-9.eE+-]+) m/s", hydro_out, "hydrostatic max fluid speed"
     )
@@ -96,11 +98,11 @@ def main() -> int:
     ax.axhspan(HYDRO_RATIO_LO, HYDRO_RATIO_HI, color="#dcfce7", label="external pass band")
     ax.axhline(HYDRO_RATIO_TARGET, color="#166534", linewidth=2, label="target")
     ax.axhline(
-        HYDRO_REGRESSION_FLOOR,
+        hydro_floor,
         color="#b45309",
         linestyle="--",
         linewidth=2,
-        label="regression floor",
+        label=f"regression floor ({hydro_floor:.4f})",
     )
     ax.scatter([0], [hydro_ratio], s=90, color="#7c3aed", zorder=4, label="measured")
     ax.set_xlim(-0.7, 0.7)
@@ -136,7 +138,7 @@ def main() -> int:
     print(
         "PASS: rest max speed "
         f"{max_speed:.3e} < {REST_SPEED_TOL:.1e}; hydrostatic ratio {hydro_ratio:.4f} "
-        f"in [{HYDRO_RATIO_LO:.1f}, {HYDRO_RATIO_HI:.1f}] and >= {HYDRO_REGRESSION_FLOOR:.4f}"
+        f"in [{HYDRO_RATIO_LO:.1f}, {HYDRO_RATIO_HI:.1f}] and >= {hydro_floor:.4f}"
     )
     return 0
 
