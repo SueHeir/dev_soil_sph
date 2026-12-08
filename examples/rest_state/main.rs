@@ -10,7 +10,7 @@
 //! Run:
 //!   cargo run --release --example rest_state -- examples/rest_state/config.toml
 
-use sph_core::prelude::*;
+use soil_sph_core::prelude::*;
 
 fn main() {
     let mut app = App::new();

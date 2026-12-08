@@ -15,7 +15,7 @@
 //!   cargo run --release --example defluidization -- examples/defluidization/config.toml
 //! Then open examples/defluidization/dump/ in OVITO (color by temperature / density).
 
-use sph_core::prelude::*;
+use soil_sph_core::prelude::*;
 
 const T0: f64 = 0.05; // initial granular temperature
 const RHO0: f64 = 1375.0; // initial bed density (Φ = 0.55)

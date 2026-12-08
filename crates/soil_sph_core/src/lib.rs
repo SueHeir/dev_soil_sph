@@ -1,4 +1,4 @@
-//! # sph_core — dev_soil_sph umbrella crate
+//! # soil_sph_core — dev_soil_sph umbrella crate
 //!
 //! The batteries-included entry point for the `dev_soil_sph` granular-SPH tier,
 //! mirroring `dirt_core` and `peri_core`. Re-exports the sub-crates and provides
@@ -6,7 +6,7 @@
 //! few lines:
 //!
 //! ```rust,ignore
-//! use sph_core::prelude::*;
+//! use soil_sph_core::prelude::*;
 //!
 //! fn main() {
 //!     let mut app = App::new();
@@ -32,11 +32,11 @@
 //!
 //! | Crate | Responsibility |
 //! |---|---|
-//! | [`sph_atom`] | `SphAtom` SoA `AtomData` column (`#[forward]`/`#[zero]` comm contracts), `SphMaterialTable`, lattice insertion |
-//! | [`sph_kernel`] | Pure 2D/3D Wendland C2 smoothing kernel `W` and analytic gradient `∇W` |
-//! | [`sph_constitutive`] | Pure, substrate-free Dunatunga–Kamrin elasto-viscoplastic μ(I) return map, granular EOS, and Lun/Gidaspow kinetic-theory closure |
-//! | [`sph_physics`] | Two-pass gather SPH pipeline (`PreForce` density/velgrad/conduction/constitutive + mid-step `forward_comm_borders` → `Force` momentum) |
-//! | `sph_core` | Umbrella re-exports, [`CorePlugins`], [`SphDefaultPlugins`], and [`prelude`] |
+//! | [`soil_sph_atom`] | `SphAtom` SoA `AtomData` column (`#[forward]`/`#[zero]` comm contracts), `SphMaterialTable`, lattice insertion |
+//! | [`soil_sph_kernel`] | Pure 2D/3D Wendland C2 smoothing kernel `W` and analytic gradient `∇W` |
+//! | [`soil_sph_constitutive`] | Pure, substrate-free Dunatunga–Kamrin elasto-viscoplastic μ(I) return map, granular EOS, and Lun/Gidaspow kinetic-theory closure |
+//! | [`soil_sph_physics`] | Two-pass gather SPH pipeline (`PreForce` density/velgrad/conduction/constitutive + mid-step `forward_comm_borders` → `Force` momentum) |
+//! | `soil_sph_core` | Umbrella re-exports, [`CorePlugins`], [`SphDefaultPlugins`], and [`prelude`] |
 //!
 //! `CorePlugins` is a verbatim replica of the generic GRASS+SOIL infrastructure
 //! group (it contains no physics), so `dev_soil_sph` does not depend on DIRT.
@@ -44,10 +44,10 @@
 //! app such as `dev_couple_sph_cfd`.
 
 // ── Sub-crate re-exports ─────────────────────────────────────────────────────
-pub use sph_atom;
-pub use sph_constitutive;
-pub use sph_kernel;
-pub use sph_physics;
+pub use soil_sph_atom;
+pub use soil_sph_constitutive;
+pub use soil_sph_kernel;
+pub use soil_sph_physics;
 pub use soil_core;
 pub use soil_print;
 pub use soil_verlet;
@@ -78,38 +78,38 @@ impl PluginGroup for CorePlugins {
 }
 
 /// The default dev_soil_sph SPH physics group, in registration order:
-/// - [`SphAtomPlugin`](sph_atom::SphAtomPlugin) — the `SphAtom` column + material table
-/// - [`SphAtomInsertPlugin`](sph_atom::SphAtomInsertPlugin) — lattice particle insertion
+/// - [`SphAtomPlugin`](soil_sph_atom::SphAtomPlugin) — the `SphAtom` column + material table
+/// - [`SphAtomInsertPlugin`](soil_sph_atom::SphAtomInsertPlugin) — lattice particle insertion
 /// - [`VelocityVerletPlugin`](soil_verlet::VelocityVerletPlugin) — translational integration
-/// - [`SphPhysicsPlugin`](sph_physics::SphPhysicsPlugin) — the two-pass SPH pipeline
+/// - [`SphPhysicsPlugin`](soil_sph_physics::SphPhysicsPlugin) — the two-pass SPH pipeline
 pub struct SphDefaultPlugins;
 
 impl PluginGroup for SphDefaultPlugins {
     fn build(self) -> PluginGroupBuilder {
         PluginGroupBuilder::start::<Self>()
-            .add(sph_atom::SphAtomPlugin)
-            .add(sph_atom::SphAtomInsertPlugin)
+            .add(soil_sph_atom::SphAtomPlugin)
+            .add(soil_sph_atom::SphAtomInsertPlugin)
             .add(soil_verlet::VelocityVerletPlugin::new())
-            .add(sph_physics::SphPhysicsPlugin)
+            .add(soil_sph_physics::SphPhysicsPlugin)
     }
 }
 
-/// The dev_soil_sph prelude — `use sph_core::prelude::*;` for everything a simulation needs.
+/// The dev_soil_sph prelude — `use soil_sph_core::prelude::*;` for everything a simulation needs.
 pub mod prelude {
     pub use crate::{CorePlugins, SphDefaultPlugins};
 
     // dev_soil_sph types
-    pub use sph_atom::{
+    pub use soil_sph_atom::{
         SphAtom, SphAtomInsertPlugin, SphAtomPlugin, SphConfig, SphInsertConfig, SphMaterialConfig,
         SphMaterialTable,
     };
-    pub use sph_constitutive::{
+    pub use soil_sph_constitutive::{
         kt_conductivity, kt_cooling_rate, kt_pressure, kt_production_rate, kt_shear_viscosity,
         pair_correlation, pressure, two_branch_stress, update_stress, MaterialParams, StressOut,
         TwoBranchStress,
     };
-    pub use sph_kernel::Kernel;
-    pub use sph_physics::{SphGravity, SphGravityPlugin, SphPhysicsPlugin, SphPlateForce};
+    pub use soil_sph_kernel::Kernel;
+    pub use soil_sph_physics::{SphGravity, SphGravityPlugin, SphPhysicsPlugin, SphPlateForce};
 
     // Derive macros (multi-stage runs, etc.)
     pub use grass_derive::{ScheduleSet, StageEnum};

@@ -1,8 +1,9 @@
 [package]
-name = "sph_constitutive"
+name = "soil_sph_constitutive"
 version.workspace = true
 edition.workspace = true
 license.workspace = true
+repository.workspace = true
 description = "dev_soil_sph — Dunatunga–Kamrin elasto-viscoplastic + density-separation constitutive update. Pure, substrate-free."
 
 [dependencies]

@@ -30,11 +30,11 @@ five thin physics crates under `crates/`:
 
 | Crate | Role |
 |---|---|
-| `sph_atom` | `SphAtom` per-particle SoA `AtomData` column (`#[forward]`/`#[zero]` comm contracts), `SphMaterialTable`, lattice insertion |
-| `sph_kernel` | Pure 2D/3D Wendland C2 smoothing kernel `W(r, h)` and analytic gradient `∇W` |
-| `sph_constitutive` | Pure, substrate-free Dunatunga–Kamrin μ(I) return map, granular EOS, and kinetic-theory collisional closure |
-| `sph_physics` | Two-pass full-list gather SPH pipeline (`PreForce` density/velgrad/conduction/constitutive + mid-step `forward_comm_borders` → `Force` momentum) |
-| `sph_core` | Umbrella re-exports, `CorePlugins`, `SphDefaultPlugins`, and `prelude` |
+| `soil_sph_atom` | `SphAtom` per-particle SoA `AtomData` column (`#[forward]`/`#[zero]` comm contracts), `SphMaterialTable`, lattice insertion |
+| `soil_sph_kernel` | Pure 2D/3D Wendland C2 smoothing kernel `W(r, h)` and analytic gradient `∇W` |
+| `soil_sph_constitutive` | Pure, substrate-free Dunatunga–Kamrin μ(I) return map, granular EOS, and kinetic-theory collisional closure |
+| `soil_sph_physics` | Two-pass full-list gather SPH pipeline (`PreForce` density/velgrad/conduction/constitutive + mid-step `forward_comm_borders` → `Force` momentum) |
+| `soil_sph_core` | Umbrella re-exports, `CorePlugins`, `SphDefaultPlugins`, and `prelude` |
 
 **Two-pass gather pipeline.** Unlike DEM's single pairwise contact pass, SPH
 requires two neighbor passes per timestep with an explicit intra-step halo

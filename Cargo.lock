@@ -155,8 +155,8 @@ checksum = "e4eba85ea1d0a966a983acd07deee566e67395d2d96b6fb39e62b5a833f1eb0b"
 
 [[package]]
 name = "grass_app"
-version = "0.1.1"
-source = "git+https://github.com/SueHeir/grass.git?branch=main#becbc61ec714c1923986815d22b2779a46a9507f"
+version = "0.1.2"
+source = "git+https://github.com/SueHeir/grass.git?rev=3e00781a357a0793c17dcadc61d418b4c849785e#3e00781a357a0793c17dcadc61d418b4c849785e"
 dependencies = [
  "downcast-rs",
  "grass_scheduler",
@@ -164,8 +164,8 @@ dependencies = [
 
 [[package]]
 name = "grass_derive"
-version = "0.1.1"
-source = "git+https://github.com/SueHeir/grass.git?branch=main#becbc61ec714c1923986815d22b2779a46a9507f"
+version = "0.1.2"
+source = "git+https://github.com/SueHeir/grass.git?rev=3e00781a357a0793c17dcadc61d418b4c849785e#3e00781a357a0793c17dcadc61d418b4c849785e"
 dependencies = [
  "heck",
  "proc-macro2",
@@ -175,8 +175,8 @@ dependencies = [
 
 [[package]]
 name = "grass_io"
-version = "0.1.1"
-source = "git+https://github.com/SueHeir/grass.git?branch=main#becbc61ec714c1923986815d22b2779a46a9507f"
+version = "0.1.2"
+source = "git+https://github.com/SueHeir/grass.git?rev=3e00781a357a0793c17dcadc61d418b4c849785e#3e00781a357a0793c17dcadc61d418b4c849785e"
 dependencies = [
  "grass_app",
  "grass_derive",
@@ -188,8 +188,8 @@ dependencies = [
 
 [[package]]
 name = "grass_mpi"
-version = "0.1.1"
-source = "git+https://github.com/SueHeir/grass.git?branch=main#becbc61ec714c1923986815d22b2779a46a9507f"
+version = "0.1.2"
+source = "git+https://github.com/SueHeir/grass.git?rev=3e00781a357a0793c17dcadc61d418b4c849785e#3e00781a357a0793c17dcadc61d418b4c849785e"
 dependencies = [
  "libffi-sys",
  "mpi",
@@ -198,8 +198,8 @@ dependencies = [
 
 [[package]]
 name = "grass_multi"
-version = "0.1.1"
-source = "git+https://github.com/SueHeir/grass.git?branch=main#becbc61ec714c1923986815d22b2779a46a9507f"
+version = "0.1.2"
+source = "git+https://github.com/SueHeir/grass.git?rev=3e00781a357a0793c17dcadc61d418b4c849785e#3e00781a357a0793c17dcadc61d418b4c849785e"
 dependencies = [
  "grass_app",
  "grass_derive",
@@ -210,8 +210,8 @@ dependencies = [
 
 [[package]]
 name = "grass_scheduler"
-version = "0.1.1"
-source = "git+https://github.com/SueHeir/grass.git?branch=main#becbc61ec714c1923986815d22b2779a46a9507f"
+version = "0.1.2"
+source = "git+https://github.com/SueHeir/grass.git?rev=3e00781a357a0793c17dcadc61d418b4c849785e#3e00781a357a0793c17dcadc61d418b4c849785e"
 dependencies = [
  "grass_derive",
 ]
@@ -545,8 +545,8 @@ checksum = "3244542535d5de959d90ec55d1b5ff0fd2bb7b1310223907d5f11932847f7b59"
 
 [[package]]
 name = "soil_core"
-version = "0.1.3"
-source = "git+https://github.com/SueHeir/soil.git?branch=main#3c274b6802428a50611eb1b6e366b6b21088bfb2"
+version = "0.1.5"
+source = "git+https://github.com/SueHeir/soil.git?rev=7316cc8bd9f1ad3573a7ac89b972689e46bd0bc0#7316cc8bd9f1ad3573a7ac89b972689e46bd0bc0"
 dependencies = [
  "grass_app",
  "grass_derive",
@@ -560,8 +560,8 @@ dependencies = [
 
 [[package]]
 name = "soil_deform"
-version = "0.1.3"
-source = "git+https://github.com/SueHeir/soil.git?branch=main#3c274b6802428a50611eb1b6e366b6b21088bfb2"
+version = "0.1.5"
+source = "git+https://github.com/SueHeir/soil.git?rev=7316cc8bd9f1ad3573a7ac89b972689e46bd0bc0#7316cc8bd9f1ad3573a7ac89b972689e46bd0bc0"
 dependencies = [
  "grass_app",
  "grass_scheduler",
@@ -572,8 +572,8 @@ dependencies = [
 
 [[package]]
 name = "soil_derive"
-version = "0.1.3"
-source = "git+https://github.com/SueHeir/soil.git?branch=main#3c274b6802428a50611eb1b6e366b6b21088bfb2"
+version = "0.1.5"
+source = "git+https://github.com/SueHeir/soil.git?rev=7316cc8bd9f1ad3573a7ac89b972689e46bd0bc0#7316cc8bd9f1ad3573a7ac89b972689e46bd0bc0"
 dependencies = [
  "proc-macro2",
  "quote",
@@ -582,8 +582,8 @@ dependencies = [
 
 [[package]]
 name = "soil_print"
-version = "0.1.3"
-source = "git+https://github.com/SueHeir/soil.git?branch=main#3c274b6802428a50611eb1b6e366b6b21088bfb2"
+version = "0.1.5"
+source = "git+https://github.com/SueHeir/soil.git?rev=7316cc8bd9f1ad3573a7ac89b972689e46bd0bc0#7316cc8bd9f1ad3573a7ac89b972689e46bd0bc0"
 dependencies = [
  "bincode",
  "grass_app",
@@ -594,9 +594,59 @@ dependencies = [
 ]
 
 [[package]]
+name = "soil_sph_atom"
+version = "0.1.0"
+dependencies = [
+ "grass_app",
+ "grass_scheduler",
+ "serde",
+ "soil_core",
+ "soil_derive",
+ "soil_sph_constitutive",
+]
+
+[[package]]
+name = "soil_sph_constitutive"
+version = "0.1.0"
+
+[[package]]
+name = "soil_sph_core"
+version = "0.1.0"
+dependencies = [
+ "grass_app",
+ "grass_derive",
+ "grass_scheduler",
+ "soil_core",
+ "soil_derive",
+ "soil_print",
+ "soil_sph_atom",
+ "soil_sph_constitutive",
+ "soil_sph_kernel",
+ "soil_sph_physics",
+ "soil_verlet",
+]
+
+[[package]]
+name = "soil_sph_kernel"
+version = "0.1.0"
+
+[[package]]
+name = "soil_sph_physics"
+version = "0.1.0"
+dependencies = [
+ "grass_app",
+ "grass_scheduler",
+ "serde",
+ "soil_core",
+ "soil_sph_atom",
+ "soil_sph_constitutive",
+ "soil_sph_kernel",
+]
+
+[[package]]
 name = "soil_verlet"
-version = "0.1.3"
-source = "git+https://github.com/SueHeir/soil.git?branch=main#3c274b6802428a50611eb1b6e366b6b21088bfb2"
+version = "0.1.5"
+source = "git+https://github.com/SueHeir/soil.git?rev=7316cc8bd9f1ad3573a7ac89b972689e46bd0bc0#7316cc8bd9f1ad3573a7ac89b972689e46bd0bc0"
 dependencies = [
  "grass_app",
  "grass_scheduler",
@@ -608,59 +658,9 @@ name = "sph-bin"
 version = "0.1.0"
 dependencies = [
  "soil_deform",
- "sph_constitutive",
- "sph_core",
+ "soil_sph_constitutive",
+ "soil_sph_core",
  "toml",
-]
-
-[[package]]
-name = "sph_atom"
-version = "0.1.0"
-dependencies = [
- "grass_app",
- "grass_scheduler",
- "serde",
- "soil_core",
- "soil_derive",
- "sph_constitutive",
-]
-
-[[package]]
-name = "sph_constitutive"
-version = "0.1.0"
-
-[[package]]
-name = "sph_core"
-version = "0.1.0"
-dependencies = [
- "grass_app",
- "grass_derive",
- "grass_scheduler",
- "soil_core",
- "soil_derive",
- "soil_print",
- "soil_verlet",
- "sph_atom",
- "sph_constitutive",
- "sph_kernel",
- "sph_physics",
-]
-
-[[package]]
-name = "sph_kernel"
-version = "0.1.0"
-
-[[package]]
-name = "sph_physics"
-version = "0.1.0"
-dependencies = [
- "grass_app",
- "grass_scheduler",
- "serde",
- "soil_core",
- "sph_atom",
- "sph_constitutive",
- "sph_kernel",
 ]
 
 [[package]]

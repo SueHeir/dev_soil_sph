@@ -10,7 +10,7 @@
 //!   cargo run --release --example column_collapse -- examples/column_collapse/config.toml
 //! Then open examples/column_collapse/dump/ in OVITO.
 
-use sph_core::prelude::*;
+use soil_sph_core::prelude::*;
 
 const DEFAULT_R0: f64 = 0.025; // initial column half-width L0 used by checked-in configs
 

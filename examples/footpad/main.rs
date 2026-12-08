@@ -16,7 +16,7 @@
 //!   $BENCH_PYTHON examples/footpad/sweep.py
 //! Then open examples/footpad/dump/ in OVITO (color by speed / pressure).
 
-use sph_core::prelude::*;
+use soil_sph_core::prelude::*;
 
 const PLATE_Z0: f64 = 0.0575; // initial mean height of the 3-layer plate
 

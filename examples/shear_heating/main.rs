@@ -13,7 +13,7 @@
 //! Run:
 //!   cargo run --release --example shear_heating -- examples/shear_heating/config.toml
 
-use sph_core::prelude::*;
+use soil_sph_core::prelude::*;
 use soil_deform::DeformPlugin;
 
 const GAMMA_DOT: f64 = 50.0; // must match [deform] xy rate

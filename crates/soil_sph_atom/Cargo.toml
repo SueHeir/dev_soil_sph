@@ -1,8 +1,9 @@
 [package]
-name = "sph_atom"
+name = "soil_sph_atom"
 version.workspace = true
 edition.workspace = true
 license.workspace = true
+repository.workspace = true
 description = "dev_soil_sph — per-particle SPH data (SphAtom column) and granular material table, on the SOIL substrate."
 
 [dependencies]
@@ -11,4 +12,4 @@ soil_derive.workspace = true
 grass_app.workspace = true
 grass_scheduler.workspace = true
 serde.workspace = true
-sph_constitutive = { path = "../sph_constitutive" }
+soil_sph_constitutive.workspace = true

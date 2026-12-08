@@ -21,7 +21,7 @@
 //! # Usage in a pair loop
 //!
 //! ```
-//! use sph_kernel::Kernel;
+//! use soil_sph_kernel::Kernel;
 //!
 //! let k = Kernel::Dim3;
 //! let h = 0.1;

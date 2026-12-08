@@ -1,4 +1,4 @@
-//! # sph_atom — per-particle SPH data and granular material table
+//! # soil_sph_atom — per-particle SPH data and granular material table
 //!
 //! The dev_soil_sph physics tier's per-particle extension on the SOIL substrate, mirroring
 //! the role `dirt_atom` plays for DEM. Provides:
@@ -8,7 +8,7 @@
 //!   SOIL's `AtomData` derive. The `#[forward]`/`#[zero]` attributes encode the
 //!   MPI halo-communication contract.
 //! - [`SphMaterialTable`] — named granular materials, each a
-//!   [`sph_constitutive::MaterialParams`], loaded from `[[sph.materials]]`.
+//!   [`soil_sph_constitutive::MaterialParams`], loaded from `[[sph.materials]]`.
 //! - [`SphAtomPlugin`] — registers the column + material table.
 //!
 //! Insertion (`[[particles.insert]]`) is handled by SOIL/`dirt_atom`-style code
@@ -35,7 +35,7 @@ use soil_derive::AtomData;
 
 use soil_core::{register_atom_data, Atom, AtomData, AtomPlugin, Config, ScheduleSetupSet};
 
-use sph_constitutive::MaterialParams;
+use soil_sph_constitutive::MaterialParams;
 
 pub mod insert;
 pub use insert::*;

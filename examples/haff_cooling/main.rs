@@ -15,7 +15,7 @@
 //! Run:
 //!   cargo run --release --example haff_cooling -- examples/haff_cooling/config.toml
 
-use sph_core::prelude::*;
+use soil_sph_core::prelude::*;
 
 fn main() {
     let mut app = App::new();

@@ -1,8 +1,9 @@
 [package]
-name = "sph_core"
+name = "soil_sph_core"
 version.workspace = true
 edition.workspace = true
 license.workspace = true
+repository.workspace = true
 description = "dev_soil_sph — umbrella crate: CorePlugins, SphDefaultPlugins, prelude. Depend on this."
 
 [features]
@@ -17,7 +18,7 @@ soil_derive.workspace = true
 grass_app.workspace = true
 grass_scheduler.workspace = true
 grass_derive.workspace = true
-sph_kernel = { path = "../sph_kernel" }
-sph_constitutive = { path = "../sph_constitutive" }
-sph_atom = { path = "../sph_atom" }
-sph_physics = { path = "../sph_physics" }
+soil_sph_kernel.workspace = true
+soil_sph_constitutive.workspace = true
+soil_sph_atom.workspace = true
+soil_sph_physics.workspace = true

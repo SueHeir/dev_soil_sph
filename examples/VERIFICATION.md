@@ -16,7 +16,7 @@ Scientific validation and cross-code comparisons live in
 |---|---|---|---|---|---|
 | Uniform lattice rest state | [`rest_state`](rest_state/README.md) (`examples/rest_state/sweep.py`) | Zero-gravity periodic lattice preserves equilibrium | max speed `< 1e-2 m/s` (target `→ 0`) | `4.735e-15 m/s` | **PASS** |
 | Column collapse MPI invariance | [`column_collapse/mpi_invariance.py`](column_collapse/mpi_invariance.py) | 1/2/4-rank `1x1x1`, `2x1x1`, `4x1x1` invariance on `config_a.toml` (`--features mpi_backend`) | `profile_Linf ≤ 1e-6 m`, metric diffs `≤ 1e-6`, speed/T rel diff `≤ 1e-4` | `0.000e+00` bit-exact across 1, 2, 4 ranks (`runout_n = 2.50`, `height_n = 0.99`) | **PASS** |
-| Constitutive ODE convergence | `cargo test --release -p sph_constitutive` | Dunatunga & Kamrin (2015) App. B single-point return map vs. 4th-order RK4 reference | 1st-order convergence in `Δt`, separation `ρ < ρ_c → σ = 0`, elastic & steady-shear limits | 33/33 workspace unit tests pass | **PASS** |
+| Constitutive ODE convergence | `cargo test --release -p soil_sph_constitutive` | Dunatunga & Kamrin (2015) App. B single-point return map vs. 4th-order RK4 reference | 1st-order convergence in `Δt`, separation `ρ < ρ_c → σ = 0`, elastic & steady-shear limits | 33/33 workspace unit tests pass | **PASS** |
 
 ---
 
@@ -78,11 +78,11 @@ in [`VALIDATION.md`](VALIDATION.md)).
 
 ---
 
-## 3. Constitutive Unit & ODE Convergence Verification (`sph_constitutive`)
+## 3. Constitutive Unit & ODE Convergence Verification (`soil_sph_constitutive`)
 
 The workspace unit test suite (`cargo test --release --workspace`) includes the
 Dunatunga & Kamrin (2015) Appendix B single-point verification in
-`crates/sph_constitutive/src/tests.rs`: a single material point is driven with a
+`crates/soil_sph_constitutive/src/tests.rs`: a single material point is driven with a
 prescribed velocity-gradient history `L(t)` (simple shear → isotropic
 compression → extension) and compared against an independent 4th-order
 Runge–Kutta integration of the continuous constitutive ODE, verifying first-order

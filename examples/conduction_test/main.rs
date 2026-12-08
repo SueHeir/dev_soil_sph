@@ -14,7 +14,7 @@
 //! Run:
 //!   cargo run --release --example conduction_test -- examples/conduction_test/config.toml
 
-use sph_core::prelude::*;
+use soil_sph_core::prelude::*;
 use std::f64::consts::PI;
 
 const L_X: f64 = 0.05;

@@ -1,4 +1,4 @@
-//! # sph_physics — the per-step SPH pipeline
+//! # soil_sph_physics — the per-step SPH pipeline
 //!
 //! The `dev_soil_sph` physics tier's per-timestep work, riding the SOIL substrate.
 //! Unlike DEM's single pairwise-contact pass, SPH needs **two neighbor passes**
@@ -36,7 +36,7 @@
 //!   Adami et al. (2012) hydrostatic pressure/stress extrapolation; driven rigid
 //!   boundaries (`is_boundary == 2.0`, e.g. a penetrating footpad) retain
 //!   continuity density and constitutive stress.
-//! - **Kernel & timestep:** 3D Wendland C2 kernel (`sph_kernel::Kernel::Dim3`),
+//! - **Kernel & timestep:** 3D Wendland C2 kernel (`soil_sph_kernel::Kernel::Dim3`),
 //!   explicit symplectic Velocity Verlet (`soil_verlet`) constrained by sound CFL
 //!   (`Δt ≤ 0.25 h / c_s`) and body-force (`Δt ≤ 0.25 √(h / |a|)`) limits.
 //!   Gravity is added by [`SphGravityPlugin`].
@@ -53,11 +53,11 @@ use soil_core::{
     RunConfig, ScheduleSetupSet,
 };
 
-use sph_atom::{SphAtom, SphAtomPlugin, SphMaterialTable};
-use sph_constitutive::{
+use soil_sph_atom::{SphAtom, SphAtomPlugin, SphMaterialTable};
+use soil_sph_constitutive::{
     kt_conductivity, kt_cooling_rate, kt_production_rate, two_branch_stress,
 };
-use sph_kernel::Kernel;
+use soil_sph_kernel::Kernel;
 
 /// Spatial dimension of the kernel (v0: 3D).
 const KERNEL: Kernel = Kernel::Dim3;

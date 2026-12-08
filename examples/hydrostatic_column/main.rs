@@ -9,7 +9,7 @@
 //! Run:
 //!   cargo run --release --example hydrostatic_column -- examples/hydrostatic_column/config.toml
 
-use sph_core::prelude::*;
+use soil_sph_core::prelude::*;
 
 fn main() {
     let mut app = App::new();

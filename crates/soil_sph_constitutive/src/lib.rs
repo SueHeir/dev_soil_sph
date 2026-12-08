@@ -7,7 +7,7 @@
 //! branch) and [`two_branch_stress`] (enduring-contact + collisional KT).
 //!
 //! The updates are **pure functions** — no I/O, no globals, no neighbor coupling —
-//! so `sph_physics` calls them per particle inside a SOIL system and they are
+//! so `soil_sph_physics` calls them per particle inside a SOIL system and they are
 //! unit-testable in isolation (including the Dunatunga–Kamrin 2015 App. B RK4
 //! convergence verification in the crate tests).
 //!

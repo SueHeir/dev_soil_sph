@@ -10,7 +10,7 @@ use grass_scheduler::prelude::*;
 
 use soil_core::{Atom, AtomDataRegistry, Domain, ParticleStore, ScheduleSetupSet};
 
-use sph_constitutive::pressure;
+use soil_sph_constitutive::pressure;
 
 use crate::{SphAtom, SphConfig, SphMaterialTable};
 

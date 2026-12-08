@@ -46,7 +46,7 @@ honestly FAILS (`a=1` height `0.69 < 0.75`)**. No band is widened.
 | `a=6` | positive experiment | `[6.27, 7.59]` | `7.10` | `[1.22, 2.66]` | `1.48` | PASS |
 | `a=2` negative control | reject | `[2.40, 3.60]` | `-0.10` | `[0.80, 1.70]` | `2.00` | PASS by rejection |
 
-Root causes fixed in `sph_physics` / `sph_atom` / `examples/column_collapse`:
+Root causes fixed in `soil_sph_physics` / `soil_sph_atom` / `examples/column_collapse`:
 1. **Frozen-floor continuity-density ratcheting**: integrating `dρ/dt` on rigid
    floor particles drove spurious `~27 kPa` pressure spikes under `a=6`,
    levitating the front and disconnecting its μ(I) friction (`8.70` over-run).
