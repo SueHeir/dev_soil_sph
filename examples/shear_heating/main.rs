@@ -1,6 +1,6 @@
-//! DEMO (not a validation) — self-consistent showcase, excluded from the dev_sph
-//! validation set (see validation/README.md). Its PASS/FAIL is a smoke check
-//! against dev_soil_sph itself, not an independent reference.
+//! DEMO (not a validation) — self-consistent showcase, excluded from the
+//! external validation set (see `examples/VALIDATION.md`). Its PASS/FAIL is a
+//! smoke check against `dev_soil_sph` itself, not an independent reference.
 //!
 //! Shear heating — end-to-end demo of the KT shear-production term.
 //!

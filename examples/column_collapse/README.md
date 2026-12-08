@@ -55,7 +55,7 @@ Root causes fixed in `sph_physics` / `sph_atom` / `examples/column_collapse`:
    hemisphere-scaled Coulomb basal friction (`0.15 μ_s`) on disconnected
    (`ρ < ρ_c`) fluid-boundary pairs (all allocation-free SoA).
 2. **Excessive Monaghan artificial viscosity**: `AV_ALPHA = 1.0, AV_BETA = 2.0`
-   exceeded `docs/physics-design.md` §4 (`α_Π ≈ 0.1`) by 10x and scaled as
+   exceeded the `α_Π ≈ 0.1` target by 10x and scaled as
    `a^(-3/2)`, strangling `a=0.5` and `a=1`. Lowered to `0.08 / 0.60` alongside
    interior Marrone δ-SPH (`DELTA_SPH = 0.05`).
 3. **Free-surface height & shallow-column geometry**: `main.rs` now measures

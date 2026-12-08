@@ -1,8 +1,9 @@
 //! # sph_core — dev_soil_sph umbrella crate
 //!
-//! The batteries-included entry point for the dev_soil_sph SPH tier, mirroring
-//! `dirt_core`. Re-exports the sub-crates and provides two plugin groups plus a
-//! prelude so a simulation is a few lines:
+//! The batteries-included entry point for the `dev_soil_sph` granular-SPH tier,
+//! mirroring `dirt_core` and `peri_core`. Re-exports the sub-crates and provides
+//! [`CorePlugins`], [`SphDefaultPlugins`], and [`prelude`] so a simulation is a
+//! few lines:
 //!
 //! ```rust,ignore
 //! use sph_core::prelude::*;
@@ -15,8 +16,32 @@
 //! }
 //! ```
 //!
+//! ## Architecture on the GRASS → SOIL stack
+//!
+//! ```text
+//! GRASS   framework: App / Plugin / Scheduler / IO / MPI / coupling    (no particles)
+//!   └─ SOIL   substrate: Atom, AtomData, domain decomp, halo comm, neighbor lists
+//!        ├─ DIRT            DEM physics (pairwise contact)
+//!        ├─ dev_soil_peri   peridynamics (bond forces, fracture)
+//!        └─ dev_soil_sph    granular-continuum SPH (kernels + μ(I) + KT)  ← this tier
+//! ```
+//!
+//! Neighbor search, domain decomposition, halo exchange, migration, Velocity-Verlet
+//! integration, I/O, and MPI all live in SOIL and GRASS. `dev_soil_sph` is a thin
+//! physics tier split into five crates:
+//!
+//! | Crate | Responsibility |
+//! |---|---|
+//! | [`sph_atom`] | `SphAtom` SoA `AtomData` column (`#[forward]`/`#[zero]` comm contracts), `SphMaterialTable`, lattice insertion |
+//! | [`sph_kernel`] | Pure 2D/3D Wendland C2 smoothing kernel `W` and analytic gradient `∇W` |
+//! | [`sph_constitutive`] | Pure, substrate-free Dunatunga–Kamrin elasto-viscoplastic μ(I) return map, granular EOS, and Lun/Gidaspow kinetic-theory closure |
+//! | [`sph_physics`] | Two-pass gather SPH pipeline (`PreForce` density/velgrad/conduction/constitutive + mid-step `forward_comm_borders` → `Force` momentum) |
+//! | `sph_core` | Umbrella re-exports, [`CorePlugins`], [`SphDefaultPlugins`], and [`prelude`] |
+//!
 //! `CorePlugins` is a verbatim replica of the generic GRASS+SOIL infrastructure
-//! group (it contains no physics), so dev_soil_sph does not depend on DIRT.
+//! group (it contains no physics), so `dev_soil_sph` does not depend on DIRT.
+//! Cross-substrate coupling (e.g. SPH–CFD) lives outside both solvers in a parent
+//! app such as `dev_couple_sph_cfd`.
 
 // ── Sub-crate re-exports ─────────────────────────────────────────────────────
 pub use sph_atom;

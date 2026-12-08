@@ -1,49 +1,11 @@
 [package]
-name = "sph"
+name = "sph-bin"
 version.workspace = true
 edition.workspace = true
 license.workspace = true
 repository.workspace = true
 description = "dev_soil_sph — Meshfree Unstructured Dynamics (granular SPH): examples and binaries"
 publish = false
-
-[features]
-default = []
-mpi_backend = ["sph_core/mpi_backend"]
-
-[dependencies]
-sph_core = { path = "crates/sph_core" }
-
-[dev-dependencies]
-# Pure constitutive core — used directly by the `simple_shear_mu_i` element test,
-# which drives the return map in isolation (no App / substrate).
-sph_constitutive = { path = "crates/sph_constitutive" }
-soil_deform.workspace = true
-toml = "0.8.23"
-
-[[example]]
-name = "rest_state"
-path = "examples/rest_state/main.rs"
-
-[[example]]
-name = "hydrostatic_column"
-path = "examples/hydrostatic_column/main.rs"
-
-[[example]]
-name = "haff_cooling"
-path = "examples/haff_cooling/main.rs"
-
-[[example]]
-name = "shear_heating"
-path = "examples/shear_heating/main.rs"
-
-[[example]]
-name = "column_collapse"
-path = "examples/column_collapse/main.rs"
-
-[[example]]
-name = "simple_shear_mu_i"
-path = "examples/simple_shear_mu_i/main.rs"
 
 [workspace]
 resolver = "2"
@@ -66,10 +28,51 @@ grass_derive = { git = "https://github.com/SueHeir/grass.git", branch = "main" }
 grass_scheduler = { git = "https://github.com/SueHeir/grass.git", branch = "main" }
 serde = { version = "1", features = ["derive"] }
 
-[profile.release]
-opt-level = 3
-lto = "fat"
-codegen-units = 1
+[features]
+default = []
+mpi_backend = ["sph_core/mpi_backend"]
+
+[dependencies]
+sph_core = { path = "crates/sph_core" }
+
+[dev-dependencies]
+# Pure constitutive core — used directly by the `simple_shear_mu_i` element test,
+# which drives the return map in isolation (no App / substrate).
+sph_constitutive = { path = "crates/sph_constitutive" }
+soil_deform.workspace = true
+toml = "0.8.23"
+
+# ── Validation & verification examples ───────────────────────────────────────
+
+[[example]]
+name = "rest_state"
+path = "examples/rest_state/main.rs"
+
+[[example]]
+name = "hydrostatic_column"
+path = "examples/hydrostatic_column/main.rs"
+
+[[example]]
+name = "simple_shear_mu_i"
+path = "examples/simple_shear_mu_i/main.rs"
+
+[[example]]
+name = "column_collapse"
+path = "examples/column_collapse/main.rs"
+
+[[example]]
+name = "footpad"
+path = "examples/footpad/main.rs"
+
+# ── Operator & transient demos (not external validations) ────────────────────
+
+[[example]]
+name = "haff_cooling"
+path = "examples/haff_cooling/main.rs"
+
+[[example]]
+name = "shear_heating"
+path = "examples/shear_heating/main.rs"
 
 [[example]]
 name = "conduction_test"
@@ -79,6 +82,7 @@ path = "examples/conduction_test/main.rs"
 name = "defluidization"
 path = "examples/defluidization/main.rs"
 
-[[example]]
-name = "footpad"
-path = "examples/footpad/main.rs"
+[profile.release]
+opt-level = 3
+lto = "fat"
+codegen-units = 1
