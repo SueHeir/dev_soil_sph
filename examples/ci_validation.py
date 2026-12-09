@@ -63,6 +63,11 @@ DOCUMENTED_EXCLUSIONS: dict[str, str] = {
         "arrivals, and zero-g negctl PASS; P1-P8 acoustic ringing, wall leakage, "
         "and fine-res t=3.94s AV=0 instability FAIL); retained outside green CI"
     ),
+    "examples/bench_dualsphysics_floating_box/sweep.py": (
+        "documented honest FAIL in examples/VALIDATION.md (heave amplitude/phase, "
+        "mass and rigidity PASS; pitch amplitude -31..-38%, surge drift, still-water "
+        "pitch control FAIL); multi-hour MPI runs, retained outside green CI"
+    ),
 }
 
 # Full skeptic-facing suite including the documented honest-FAIL sweeps.
@@ -71,6 +76,7 @@ ALL_SWEEPS: list[Sweep] = [
     ("examples/column_collapse/sweep.py", ()),
     ("examples/bench_lube2005_granular_collapse/sweep.py", ()),
     ("examples/bench_spheric_test2/sweep.py", ()),
+    ("examples/bench_dualsphysics_floating_box/sweep.py", ()),
 ]
 
 
