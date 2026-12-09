@@ -95,6 +95,9 @@ fn insert_particle(
     sph.particle_mass[i] = mass;
     sph.is_boundary[i] = is_boundary;
     sph.boundary_vel[i] = boundary_vel;
+    sph.boundary_acc[i] = [0.0; 3];
+    sph.rigid_body_id[i] = 0.0;
+    sph.rigid_body_offset[i] = [0.0; 3];
     sph.bnd_w_sum[i] = 0.0;
     sph.bnd_p_num[i] = 0.0;
     sph.bnd_s_num[i] = [0.0; 6];

@@ -92,16 +92,28 @@ pub struct SphAtom {
     /// forward-communicated, so it is carried here as a `#[forward]` column.
     #[forward]
     pub particle_mass: Vec<f64>,
-    /// Boundary flag: 1.0 = frozen boundary particle (fixed in place, but still
-    /// participates in the SPH sums to support the fluid), 0.0 = free. Forwarded
-    /// to ghosts so boundary extrapolation can distinguish fluid vs wall neighbors.
+    /// Boundary flag: `0.0` = free fluid particle, `1.0` = static frozen
+    /// boundary particle, `2.0` = driven or 6-DOF moving rigid boundary particle.
+    /// Forwarded to ghosts so Adami extrapolation and momentum can distinguish
+    /// fluid vs boundary neighbors.
     #[forward]
     pub is_boundary: Vec<f64>,
     /// Prescribed velocity for a boundary particle: `[0,0,0]` = static floor/wall;
     /// non-zero = a *driven rigid boundary* (e.g. a footpad penetrating at constant
-    /// velocity). The freeze system pins boundary velocity to this and reads the
-    /// net bed reaction on the driven set. Local (not forwarded).
+    /// velocity) or a 6-DOF rigid body's per-particle velocity `V + ω × r`. Local
+    /// (not forwarded; `Atom::vel` carries velocity to ghosts).
     pub boundary_vel: Vec<[f64; 3]>,
+    /// Instantaneous acceleration `a_w` (m/s²) of a moving boundary particle
+    /// (`[0,0,0]` for static or constant-velocity boundaries; `A + α × r + ω × (ω × r)`
+    /// for 6-DOF rigid bodies). Used by Adami et al. (2012) Eq. (27) hydrostatic
+    /// extrapolation `(g − a_w)·(x_w − x_f)`. Local (not forwarded).
+    pub boundary_acc: Vec<[f64; 3]>,
+    /// Rigid-body membership ID: `0.0` = not attached to a 6-DOF rigid body;
+    /// `1.0, 2.0, ...` = 1-based ID into `SphRigidBodies`. Migrates with atoms.
+    pub rigid_body_id: Vec<f64>,
+    /// Fixed body-frame offset `r_body = R₀ᵀ (x₀ − X₀)` (m) of a rigid-body
+    /// particle relative to its body's center of mass. Migrates with atoms.
+    pub rigid_body_offset: Vec<[f64; 3]>,
     /// Adami boundary-extrapolation scratch: sum of kernel weights `Σ_f W_wf`
     /// from neighboring fluid particles; reset each step.
     #[zero]
@@ -159,6 +171,9 @@ impl SphAtom {
             particle_mass: Vec::new(),
             is_boundary: Vec::new(),
             boundary_vel: Vec::new(),
+            boundary_acc: Vec::new(),
+            rigid_body_id: Vec::new(),
+            rigid_body_offset: Vec::new(),
             bnd_w_sum: Vec::new(),
             bnd_p_num: Vec::new(),
             bnd_s_num: Vec::new(),
