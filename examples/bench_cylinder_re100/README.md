@@ -118,20 +118,81 @@ resubmission output was read (the `d12h20` run started 08:33 UTC). Bands are **u
   must agree with that St within 10 %. Shedding requires filtered
   `C_L,rms ≥ 0.05` and ≥ 3 cycles.
 
-@@RESUB_RESULTS@@
+## Results — resubmission (20 D periodic, filtered lift)
+
+**Verdict: marginal PASS** under the protocol above. Bands untouched.
+
+Gate-selection rule: the `h20` run on mini-1 (`Elizabeths-Mac-Mini`,
+`arm64-Darwin`, 8 ranks) reached `t U/D = 72.0` (36 000 steps, wall
+`5784 s` on a shared host), so it is the gate run. The `h20hpc` copy on
+elizabeth-hpc left no `out_h20_hpc/` and its process was gone when the
+output was collected; it is moot under the rule and is not scored. The
+`d24h20` third point was never run (both Macs were full) and is
+**WITHHELD**.
+
+| Metric (window `t ∈ [35, 72]`) | `h20` **GATE** (`D/Δx = 16`) | `d12h20` (`D/Δx = 12`, reported) | Band / reference |
+|---|---|---|---|
+| Mean `C_D` (raw) | `1.637` (std `0.466`) | `1.640` (std `0.594`) | `[1.20, 1.65]`; ref `1.33–1.35` |
+| St, mean crossings of low-passed `C_L` | `0.154` (5 cycles) | `0.168` (6 cycles) | `[0.145, 0.185]`; ref `0.165–0.177` |
+| St, FFT peak of low-passed `C_L` (must agree within 10 %) | `0.162` (`5.2 %`) | `0.162` (`3.3 %`) | `Δf = 0.027` |
+| Low-passed `C_L` rms / half peak-to-peak | `0.078` / `0.180` | `0.064` / `0.128` | rms `≥ 0.05`; amplitude ref `0.24–0.34` (not gated) |
+| Raw `C_L` rms (for scale) | `0.451` | `0.627` | n/a |
+| Open-buffer flux | spawned `368 640`, removed `368 367`, `N = 79 557` at end | — | `> 0` |
+| Verdict | **PASS** | PASS | |
+
+Read this pass with these caveats:
+
+1. **The drag passes by less than its own sampling error.** `C_D = 1.637`
+   is `0.013` under the band ceiling, while `std/√N = 0.466/√740 ≈ 0.017`
+   even assuming independent samples. It is `+21 %` above Liu (1998) and
+   `+23 %` above Calhoun (2002). Moving from 10 D to 20 D periodic height
+   lowered it by only `0.031` (`1.668 → 1.637`).
+2. **Drag shows no resolution trend.** `D/Δx = 12 → 16` changed `C_D` by
+   `−0.003`, so the `~21 %` excess does not come down with refinement at
+   this `Re_h` (≈ 8 at `D/Δx = 16`, ≈ 11 at 12). The `D/Δx = 24` point
+   that would test this is WITHHELD.
+3. **Strouhal sits low in the band.** The mean-crossing St (`0.154`) is
+   `7 %` below Liu's `0.165`; the FFT peak (`0.162`) is `2 %` below. Five
+   cycles in the window give about ±3 % resolution on St.
+4. **Shedding amplitude is still about half the reference.** The low-passed
+   lift amplitude `0.18` against `0.24–0.34` confirms the wake sheds at the
+   right frequency but is under-resolved.
+5. **The lift filter was chosen after the first run failed.** It was fixed
+   and committed before any resubmission output was read, the cutoff
+   (`St_c = 0.5`) sits well away from both the shedding band and the noise,
+   and the FFT-agreement check guards against the filter producing the
+   answer. It is still a protocol change made in response to a FAIL, and
+   the raw-lift estimator on `h20` would have failed again (the driver's
+   built-in verdict, which uses raw `C_L`, printed `St = 4.84`, FAIL; that
+   is why `run.log` ends with `driver_exit=1`).
+6. `run.log` also ends with a `WALL-CLOCK CAP 7300s REACHED` line. The run
+   had already finished (`t = 72.0`, wall `5784 s`); the line comes from a
+   replacement watchdog started at 16:08 UTC that the runner script did not
+   track, so it fired after the driver had exited.
+
+Artifacts: `out_h20/force_history.csv` and `out_h20/run.log` (gate run),
+`out_d12_h20/` (second resolution point), `plots/cylinder_re100_results.csv`
+(all scored cases, including the first-submission `d16` row) and
+`plots/cylinder_re100_validation.png`, which now shows the `h20` gate run:
+raw and low-passed lift, drag, and the `t = 72` wake. Wake snapshots are
+not committed (~5 MB).
 
 ## Where this test is weak
 
-- **Single resolution.** `D/Δx = 16` against Tafuni's `D/Δx = 100`. The
-  `config_d24.toml` companion (`D/Δx = 24`, 8 ranks) ran at 3.3 steps/s on a
-  shared `Elizabeths-Mac-Mini`, i.e. ≈ 4.5 h for the 54 000 steps; it was
-  stopped at step 4 000 and is **WITHHELD**. No convergence claim is made.
+- **Two resolutions, no convergence.** `D/Δx = 12` and `16` against
+  Tafuni's `D/Δx = 100`; `C_D` is flat between them (`1.640 → 1.637`).
+  Both `D/Δx = 24` runs are **WITHHELD**: `config_d24.toml` (10 D) ran at
+  3.3 steps/s on a shared Mac (≈ 4.5 h for 54 000 steps) and was stopped
+  at step 4 000; `config_d24_h20.toml` (20 D) never got a Mac slot.
+  No convergence claim is made.
 - **`Re_h ≈ 8`**: Tafuni note that `Re_h = U h/ν` should be ≲ 1 for a proper
   SPH outcome; they ran `Re_h ≈ 1.5` at Re = 100 and still saw forces
   overestimated at Re = 200 (`Re_h ≈ 3`). Expect C_D biased high here.
-- **Periodic top/bottom at 10 D** rather than Tafuni's 25 D tall domain: an
-  infinite row of cylinders, which raises C_D and St relative to an isolated
-  cylinder. The band absorbs this but it is not separated out.
+- **Periodic top/bottom** (20 D in the gate run, 10 D in the first
+  submission) rather than Tafuni's 25 D tall domain: an infinite row of
+  cylinders, which raises C_D and St relative to an isolated cylinder.
+  Doubling the height lowered C_D by only 0.031, so confinement is not the
+  main source of the excess drag.
 - **Bands are wide.** `[1.20, 1.65]` is ±~20 % around the reference drag and
   the C_L check (`rms ≥ 0.05`) only tests that shedding exists, not its
   amplitude (references give amplitude 0.24–0.34, i.e. rms ≈ 0.17–0.24).
@@ -143,8 +204,12 @@ resubmission output was read (the `d12h20` run started 08:33 UTC). Bands are **u
 ## Run
 
 ```bash
-# full run (needs mpirun for the 4-rank layout; serial fallback otherwise)
-uv run --with matplotlib --with numpy python3 examples/bench_cylinder_re100/sweep.py --cases d16
-# re-plot from an existing out/force_history.csv
-uv run --with matplotlib --with numpy python3 examples/bench_cylinder_re100/sweep.py --cases d16 --analyze-only
+# gate case + second resolution point (8 MPI ranks each; ~1.6 h each on an M-series Mac)
+uv run --with matplotlib --with numpy --with scipy python3 examples/bench_cylinder_re100/sweep.py --cases h20,d12h20
+# re-score and re-plot from the committed force histories
+uv run --with matplotlib --with numpy --with scipy python3 examples/bench_cylinder_re100/sweep.py \
+    --cases h20,d12h20,d24h20,h20hpc,d16 --analyze-only
+# one capped run on a Mac (what produced out_h20/)
+~/projects/fleet/bin/mac-run --pull examples/bench_cylinder_re100/out_h20 -- \
+    'bash examples/bench_cylinder_re100/run_capped.sh examples/bench_cylinder_re100/config_h20.toml examples/bench_cylinder_re100/out_h20 8 6600'
 ```

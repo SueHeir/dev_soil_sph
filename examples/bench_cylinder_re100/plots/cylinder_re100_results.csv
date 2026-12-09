@@ -1,3 +1,6 @@
-# host=Elizabeths-Mac-Mini-2 (aarch64-apple-darwin, rustc 1.100.1), 4 MPI ranks, wall 3122 s; window t >= 35.0
-case,t_end,cd_mean,cd_std,strouhal,st_fft,st_fft_band_diag,amp_fft_band_diag,cl_rms,cl_amp,shedding_cycles,verdict
-d16,72.000,1.66834,0.48428,4.45264,4.88529,0.16194,0.08880,0.51948,1.50686,163,FAIL
+# host=h20: Elizabeths-Mac-Mini (mini-1, arm64-Darwin); d12h20: Elizabeths-Mac-Mini-2 (mini-2); window t >= 35.0
+case,cl_estimator,t_end,cd_mean,cd_std,strouhal,st_fft,st_fft_band_diag,amp_fft_band_diag,cl_rms,cl_amp,shedding_cycles,verdict
+# gate case = h20
+h20,lowpass,72.000,1.63688,0.46556,0.15399,0.16194,0.16194,0.08407,0.07751,0.18039,5,PASS
+d12h20,lowpass,71.997,1.64030,0.59423,0.16759,0.16199,0.16199,0.07494,0.06369,0.12780,6,PASS
+d16,raw,72.000,1.66834,0.48428,4.45264,4.88529,0.16194,0.08880,0.51948,1.50686,163,FAIL

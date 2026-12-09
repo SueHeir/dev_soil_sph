@@ -505,8 +505,11 @@ All numbers below come from `Elizabeths-Mac-Mini-2` (`aarch64-apple-darwin`,
 | same, `H/Δ = 16` | Analytical | same | L2 `1.93 %`, `dp/dx = −122.20` (`1.83 %`), 156 / 144 | **PASS** |
 | same, negctl (3× μ, compared against the nominal solution) | Must be rejected | band must fail | `dp/dx = −350.07` (`192 %`) → rejected | **PASS** |
 | Poiseuille 1/2/4-rank MPI invariance (`mpi_invariance.py`) | Parallel verification | bit-exact L2, `dp/dx`, KE, spawn/remove counts | all diffs `0.000e+00`, 64 / 56 on every layout | **PASS** |
-| [`bench_cylinder_re100`](bench_cylinder_re100/README.md), `D/Δx = 16`, 4 ranks | Cross-code: Tafuni (2018) Table 1 St `0.177`; Liu (1998) `C_D 1.35`, St `0.165`; Calhoun (2002) `C_D 1.33`, St `0.175` | `C_D ∈ [1.20, 1.65]`, St `∈ [0.145, 0.185]`, `C_L,rms ≥ 0.05`, ≥ 3 cycles | `C_D = 1.668`; mean-crossing St `4.45` (noise); diagnostic FFT peak in `0.05–0.5` at St `0.162` (amplitude 0.089 vs ref 0.24–0.34); 184 320 spawned / 184 378 removed | **FAIL** |
+| [`bench_cylinder_re100`](bench_cylinder_re100/README.md) first submission, `D/Δx = 16`, 10 D periodic, raw `C_L`, 4 ranks | Cross-code: Tafuni (2018) Table 1 St `0.177`; Liu (1998) `C_D 1.35`, St `0.165`; Calhoun (2002) `C_D 1.33`, St `0.175` | `C_D ∈ [1.20, 1.65]`, St `∈ [0.145, 0.185]`, `C_L,rms ≥ 0.05`, ≥ 3 cycles | `C_D = 1.668`; mean-crossing St `4.45` (noise); diagnostic FFT peak in `0.05–0.5` at St `0.162` (amplitude 0.089 vs ref 0.24–0.34); 184 320 spawned / 184 378 removed | **FAIL** |
 | `bench_cylinder_re100`, `D/Δx = 24` (`config_d24.toml`, 8 ranks) | Resolution check | same | 3.3 steps/s on a shared Mac → ≈ 4.5 h for 54 000 steps; stopped at step 4 000 | **WITHHELD** |
+| `bench_cylinder_re100` **resubmission gate** `h20`: `D/Δx = 16`, 20 D periodic, 8 ranks, `C_L` low-passed at St `0.5` (protocol committed before the run) | Cross-code, as above | same bands; low-passed St FFT peak within `10 %` of mean-crossing St | `C_D = 1.637` (`+21 %` vs Liu; `0.013` under the ceiling, std/√N ≈ `0.017`); St `0.154` (FFT `0.162`); low-passed `C_L` rms `0.078`, amplitude `0.18` vs ref `0.24–0.34`; 5 cycles; 368 640 spawned / 368 367 removed. mini-1 (`arm64-Darwin`), wall 5784 s | **PASS (marginal)** |
+| `bench_cylinder_re100` `d12h20`: `D/Δx = 12`, 20 D, 8 ranks | Resolution point (reported, not gated) | same | `C_D = 1.640`; St `0.168` (FFT `0.162`); `C_L` rms `0.064`; 6 cycles. mini-2 | PASS (reported) |
+| `bench_cylinder_re100` `d24h20`: `D/Δx = 24`, 20 D, 12 ranks | Resolution point | same | never got a Mac slot | **WITHHELD** |
 
 **Where these tests are weak.**
 
@@ -517,14 +520,19 @@ All numbers below come from `Elizabeths-Mac-Mini-2` (`aarch64-apple-darwin`,
   error, so the gate shows the buffers impose the correct pressure drop
   without showing an order of accuracy. MPI invariance uses only the
   coarse case, with a 1-D `x` decomposition.
-- The cylinder case is the stronger test of the buffers (184 k particles
-  through, count held to 0.15 %), and its wake meanders visibly. The
-  physics gate fails: the force on the cylinder's boundary particles is
-  dominated by high-frequency (St ≈ 3–5) WCSPH pressure noise, drag is 24 %
-  high, and shedding amplitude is about 3× low. That is consistent with
-  `Re_h = U h/ν ≈ 8` (Tafuni ran ≈ 1.5) and with the 10 D periodic row.
-  The band-limited St = 0.162 was chosen after seeing the data and is not
-  scored.
+- The cylinder case is the stronger test of the buffers (368 k particles
+  through the 20 D gate run, count steady) and its wake meanders visibly.
+  The first submission failed because the boundary-particle force is
+  dominated by St ≈ 3–5 WCSPH pressure noise. The resubmission passes only
+  under a lift low-pass filter that was introduced in response to that
+  failure (it was committed before any resubmission output was read).
+  Drag passes by `0.013`, which is less than its standard error, sits
+  `~21 %` above the references, and does not move with resolution
+  (`D/Δx = 12 → 16`: `1.640 → 1.637`) or with doubled periodic height
+  (`1.668 → 1.637`). Shedding amplitude is about half the reference. All
+  of this is consistent with `Re_h = U h/ν ≈ 8` (Tafuni ran ≈ 1.5). Treat
+  this as evidence that the buffers support a shedding wake at the right
+  frequency, not as a validated drag prediction.
 - Tafuni (2018) gives no Re = 100 `C_D` in the text (only 2.29 at Re = 20 and
   1.46 at Re = 200). The Re = 100 drag references (Liu, Calhoun) come from
   secondary comparison tables (arXiv:2010.01702, arXiv:2206.06495), not the
