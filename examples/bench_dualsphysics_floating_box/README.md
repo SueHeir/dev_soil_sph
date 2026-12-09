@@ -1,8 +1,8 @@
 # Floating box in regular waves: DualSPHysics `CaseFloatingWavesVal2` parity (`bench_dualsphysics_floating_box`)
 
-Verdict: **FAIL** (honest). Heave matches the experiment closely, but pitch amplitude, surge drift, the
-still-water pitch control and one energy check miss their bands. Details and numbers below. The fine
-case hit its wall-clock cap before the end of the record (see *Fine case*).
+Verdict: **FAIL** (honest). Heave matches the experiment closely at every resolution, but pitch amplitude,
+surge drift, the still-water pitch control and one energy check miss their bands. The pitch error also
+*grows* with refinement. Details and numbers below.
 
 ## What it tests
 
@@ -51,18 +51,18 @@ is compared as displacement from the first record sample. Heave and pitch are co
 
 These bands are engineering bands. They are not quoted from Ren et al. (2015).
 
-## Measured (`mini-1` / `mini-2`, `aarch64-apple-darwin`; regenerate with `python3 sweep.py --plot-only`)
+## Measured (coarse, medium and still water on `mini-1` / `mini-2`, `aarch64-apple-darwin`; fine on `elizabeth-hpc`, `x86_64-linux`; regenerate with `python3 sweep.py --plot-only`)
 
 | case | ranks | wall | heave A rel. err / lag | pitch A rel. err / lag | surge drift rel. err | min energy residual | verdict |
 |---|---|---|---|---|---|---|---|
 | coarse dx = 25 mm | 4 | 1286 s (mini-2) | −2.7 % / −0.03 s ✓ | **−30.9 %** ✗ / −0.05 s ✓ | **−30.5 %** ✗ | **−1.07 %** ✗ (t = 0.41 s) | FAIL |
 | medium dx = 16.7 mm | 8 | 4183 s (mini-1) | −2.7 % / −0.02 s ✓ | **−37.8 %** ✗ / −0.02 s ✓ | −24.6 % ✓ | −0.98 % ✓ | FAIL |
-| fine dx = 12.5 mm | 10 | see *Fine case* | | | | | |
+| fine dx = 12.5 mm | 10 | 5940 s (elizabeth-hpc) | −3.8 % / −0.02 s ✓ | **−51.0 %** ✗ / −0.03 s ✓ | **−28.0 %** ✗ | −0.85 % ✓ | FAIL |
 | still water dx = 25 mm | 2 | 2354 s (mini-1) | heave 4.2 % ✓, surge 3.5 % ✓ | **pitch 11.9 %** ✗ | | | FAIL |
 
 In every case fluid mass is conserved exactly (particle count unchanged; the CSV prints the mass
 to 11 significant digits) and the rigid-body error stays at round-off (≤ 3.9e-16 m). The incident wave
-height at gauge 1 (x = 1.0 m) is 0.110 m at coarse and 0.104 m at medium, against a 0.10 m target. So wave
+height at gauge 1 (x = 1.0 m) is 0.110 / 0.104 / 0.098 m at coarse / medium / fine, against a 0.10 m target. So wave
 generation is not the source of the pitch deficit. About 39 % of the piston work goes into viscous and
 numerical dissipation, and about 25 % is removed by the sponge.
 
@@ -73,21 +73,24 @@ numerical dissipation, and about 25 % is removed by the sponge.
 
 ### Fine case
 
-At 10 ranks on a shared Mac, the fine case ran at about 5 steps/s. The full record needs 55,556 steps
-(about 11 ks of wall time), which does not fit the 3 h goal budget. It was run with a 6600 s wall cap.
-`main.rs` flushes a partial CSV at the cap, and `sweep.py` scores the overlap with the experimental record
-and marks the case `PARTIAL`. The part of the record after the cap is **WITHHELD**.
+On the shared Macs (load about 53 on 12 cores) the fine case ran at only about 2 steps/s, so it was
+stopped. It was re-run with the same config on `elizabeth-hpc` (`qsub -q sim`, 10 ranks), where all
+55,556 steps took 5940 s, inside its 6600 s cap. The only difference is the output path. Its numbers
+are x86_64; the other three cases are aarch64.
 
 ## Honest weaknesses
 
-- **Pitch is underpredicted by 31–38 %, and refining from 25 to 16.7 mm does not reduce the error.** That
-  points to a modelling difference rather than a resolution one. Candidates, none of them tested here:
+- **Pitch is underpredicted by 31 / 38 / 51 % at 25 / 16.7 / 12.5 mm. The error grows with refinement**,
+  while heave stays within 4 % and the incident wave converges to H = 0.098 m. So the deficit is in the
+  pitch-moment coupling, not in the waves, and it is not converging toward the experiment. Candidates, none of them tested here:
   - laminar viscosity plus δ-SPH, where DualSPHysics uses artificial viscosity α = 0.01;
   - the sponge versus the experiment's and DualSPHysics' sloped beach (reflections modulate pitch: see the
     beating in the pitch trace);
   - the box's real mass and inertia in Ren et al. (2015), which we did not have. We use DualSPHysics'
     `relativeweight = 0.5` with particle-derived inertia, and its `_inertia` block is commented out;
-  - the 2-D box edges, which shed vortices that a 4-dx-wide periodic slab may resolve poorly.
+  - the 2-D box edges, which shed vortices that a 4-dx-wide periodic slab may resolve poorly;
+  - a resolution-dependent bias in how the Adami wall pressure on the box's boundary particles is turned
+    into torque. The growth with refinement makes this the first thing to check.
 - **The still-water control is not quiet.** The box pitches up to ±2° from initial lattice settling and
   sloshing. That is 12 % of the wave-case pitch response, so pitch amplitudes carry a noise floor of
   that size.
