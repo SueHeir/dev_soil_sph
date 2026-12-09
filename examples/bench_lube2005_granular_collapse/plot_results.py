@@ -23,6 +23,7 @@ import numpy as np
 ROOT = Path(__file__).resolve().parent
 PLOTS = ROOT / "plots"
 GRAVITY = 9.81
+FIXED_TOE_THRESHOLD = 0.002  # m, diagnostic resolution-independent toe
 
 CASES = [
     ("a=0.5", "config_a0p5.toml", "res_a0p5", "accept"),
@@ -33,6 +34,14 @@ CASES = [
     ("a=5.0", "config_a5.toml", "res_a5", "accept"),
     ("a=7.0", "config_a7.toml", "res_a7", "accept"),
     ("a=2.0 neg", "config_negctl.toml", "res_negctl", "reject"),
+]
+
+# a = 0.5 matched vertical-resolution study: identical physics and geometry,
+# only the particle spacing (and dt, at fixed c_s*dt/dx = 0.25) changes.
+RESOLUTION_CASES = [
+    ("dx=4 mm", "config_a0p5.toml", "res_a0p5"),
+    ("dx=3 mm", "config_a0p5_dx3.toml", "res_a0p5_dx3"),
+    ("dx=2 mm", "config_a0p5_dx2.toml", "res_a0p5_dx2"),
 ]
 
 
@@ -156,6 +165,199 @@ def sym_profile(xs: np.ndarray, hs: np.ndarray) -> tuple[np.ndarray, np.ndarray]
     return x_pos, 0.5 * (h_pos + h_neg)
 
 
+def measure_case(cfg_name: str, res_dir: str) -> dict:
+    """Compute all four Lube (2005) observables for one run directory."""
+    l0, h0, spacing = column_geometry(ROOT / cfg_name)
+    a = h0 / l0
+    rdir = ROOT / res_dir
+    xs, hs = load_profile(rdir / "profile.csv")
+    fh = load_front_history(rdir / "front_history.csv")
+    tp = load_transient_profiles(rdir / "transient_profiles.csv")
+
+    h_max = float(np.max(hs))
+    toe = contiguous_toe(xs, hs, 0.5 * spacing)
+    t_scale = math.sqrt(l0 / GRAVITY)
+    # Use front_reach time series (matches contiguous monolayer front to <2 mm)
+    r_inf = float(fh["front_reach"][-1])
+    t95 = measure_arrest_time(fh["t"], fh["front_reach"], l0, r_inf, 0.95)
+    t98 = measure_arrest_time(fh["t"], fh["front_reach"], l0, r_inf, 0.98)
+    area_n = compute_area_n(xs, hs, toe, h_max)
+    runout_n = (toe - l0) / l0
+    height_n = h_max / l0
+    t95_n = t95 / t_scale
+    r_band = lube_runout_band(a)
+    h_band = lube_height_band(a)
+    t_band = lube_duration_band(a)
+    an_ok = (a <= 2.8) or (0.30 <= area_n <= 0.44)
+    band_accept = (
+        in_band(runout_n, r_band)
+        and in_band(height_n, h_band)
+        and in_band(t95_n, t_band)
+        and an_ok
+    )
+    return {
+        "l0": l0, "h0": h0, "a": a, "spacing": spacing,
+        "xs": xs, "hs": hs, "fh": fh, "tp": tp,
+        "h_max": h_max, "toe": toe, "r_inf": r_inf,
+        "runout_n": runout_n, "height_n": height_n,
+        "reach_n": (r_inf - l0) / l0,
+        # Resolution-independent toe: fixed absolute 2 mm threshold (= the
+        # 0.5*dx threshold of the dx = 4 mm baseline), diagnostic only.
+        "runout_fixed2mm_n": (contiguous_toe(xs, hs, FIXED_TOE_THRESHOLD) - l0) / l0,
+        "t95_n": t95_n, "t98_n": t98 / t_scale, "area_n": area_n,
+        "r_band": r_band, "h_band": h_band, "t_band": t_band,
+        "band_accept": band_accept,
+    }
+
+
+def fit_power_law_extrapolation(h: np.ndarray, f: np.ndarray) -> tuple[float, float]:
+    """Three-point generalized Richardson fit f(h) = f_inf + C h^p.
+
+    Solves for p by bisection on the exact ratio condition (works for a
+    non-constant refinement ratio). Returns (f_inf, p); (nan, nan) when the
+    three values are not monotone in h, or when the fitted order lies outside
+    [0.5, 4] (ladder not in the asymptotic range).
+    """
+    order = np.argsort(h)[::-1]  # coarse -> fine
+    h1, h2, h3 = (float(h[i]) for i in order)
+    f1, f2, f3 = (float(f[i]) for i in order)
+    d12, d23 = f1 - f2, f2 - f3
+    if d12 == 0.0 or d23 == 0.0 or (d12 > 0) != (d23 > 0):
+        return float("nan"), float("nan")
+    target = d12 / d23
+
+    def g(p: float) -> float:
+        return (h1**p - h2**p) / (h2**p - h3**p) - target
+
+    lo, hi = 0.05, 8.0
+    if g(lo) * g(hi) > 0.0:
+        return float("nan"), float("nan")
+    for _ in range(200):
+        mid = 0.5 * (lo + hi)
+        if g(lo) * g(mid) <= 0.0:
+            hi = mid
+        else:
+            lo = mid
+    p = 0.5 * (lo + hi)
+    if not 0.5 <= p <= 4.0:
+        # Outside any plausible SPH convergence order: the ladder is not in
+        # the asymptotic range (or the changes are noise), so do not report.
+        return float("nan"), p
+    c = d23 / (h2**p - h3**p)
+    return f3 - c * h3**p, p
+
+
+def resolution_study() -> list[dict[str, str]]:
+    """a = 0.5 dx = 4/3/2 mm (6/8/12 layers) ladder: CSV + figure."""
+    rows = []
+    runs = []
+    for label, cfg_name, res_dir in RESOLUTION_CASES:
+        m = measure_case(cfg_name, res_dir)
+        layers = int(round(m["h0"] / m["spacing"]))
+        runs.append((label, layers, m))
+        rows.append(
+            {
+                "case": label,
+                "config": cfg_name,
+                "spacing_mm": f"{m['spacing'] * 1e3:.1f}",
+                "layers": str(layers),
+                "aspect": f"{m['a']:.2f}",
+                "runout_n": f"{m['runout_n']:.3f}",
+                "runout_lo": f"{m['r_band'][0]:.3f}",
+                "runout_hi": f"{m['r_band'][1]:.3f}",
+                "runout_fixed2mm_n": f"{m['runout_fixed2mm_n']:.3f}",
+                "reach_n": f"{m['reach_n']:.3f}",
+                "height_n": f"{m['height_n']:.3f}",
+                "height_lo": f"{m['h_band'][0]:.3f}",
+                "height_hi": f"{m['h_band'][1]:.3f}",
+                "t_inf_n": f"{m['t95_n']:.3f}",
+                "t98_n": f"{m['t98_n']:.3f}",
+                "t_inf_lo": f"{m['t_band'][0]:.3f}",
+                "t_inf_hi": f"{m['t_band'][1]:.3f}",
+                "area_n": f"{m['area_n']:.3f}",
+                "run_result": "PASS" if m["band_accept"] else "FAIL",
+            }
+        )
+
+    dx = np.array([m["spacing"] for _, _, m in runs])
+    extrap = {}
+    for key in ("runout_n", "height_n", "t95_n"):
+        extrap[key] = fit_power_law_extrapolation(dx, np.array([m[key] for _, _, m in runs]))
+
+    path = PLOTS / "lube2005_a0p5_resolution.csv"
+    with path.open("w", newline="", encoding="utf-8") as handle:
+        writer = csv.DictWriter(handle, fieldnames=list(rows[0]), lineterminator="\n")
+        writer.writeheader()
+        writer.writerows(rows)
+        # Diagnostic-only extrapolated row (never gated).
+        ext = {k: "" for k in rows[0]}
+        ext.update(
+            {
+                "case": "extrapolated dx->0 (diagnostic)",
+                "spacing_mm": "0.0",
+                "runout_n": f"{extrap['runout_n'][0]:.3f}",
+                "height_n": f"{extrap['height_n'][0]:.3f}",
+                "t_inf_n": f"{extrap['t95_n'][0]:.3f}",
+                "run_result": "DIAG",
+            }
+        )
+        writer.writerow(ext)
+
+    fig, axes = plt.subplots(2, 2, figsize=(11.5, 8.2), constrained_layout=True)
+    layers = np.array([n for _, n, _ in runs], dtype=float)
+    lay_grid = np.linspace(0.0, 13.0, 2)
+    m0 = runs[0][2]
+    panels = (
+        (axes[0, 0], "runout_n", m0["r_band"], "(L∞ − L0)/L0", "(a) Runout vs vertical layers (Lube Eq. 3 band)", "#cfe4ff", 1.2 * 0.5),
+        (axes[0, 1], "height_n", m0["h_band"], "H∞/L0", "(b) Final height vs layers (Lube Eq. 6 band)", "#d1fae5", 0.5),
+        (axes[1, 0], "t95_n", m0["t_band"], "t∞/√(L0/g)", "(c) Duration (t95) vs layers (Lube Eq. 17 band)", "#fef3c7", 3.3 * math.sqrt(0.5)),
+    )
+    for ax, key, band, ylab, title, col, centre in panels:
+        ax.fill_between(lay_grid, band[0], band[1], color=col, alpha=0.7, label="Lube 2005 band")
+        ax.axhline(centre, color="k", lw=1.2, label=f"Lube Series A centre {centre:.3f}")
+        vals = np.array([m[key] for _, _, m in runs])
+        ok = [m["band_accept"] for _, _, m in runs]
+        ax.plot(layers, vals, color="#374151", lw=1.0)
+        for n, v, good in zip(layers, vals, ok):
+            ax.scatter([n], [v], s=60, zorder=5, color="#15803d" if good else "#dc2626")
+        f_inf, p = extrap[key]
+        if math.isfinite(f_inf):
+            ax.axhline(f_inf, color="#7c3aed", ls="--", lw=1.2, label=f"Richardson dx→0: {f_inf:.3f} (p={p:.2f})")
+        if key == "runout_n":
+            reach = np.array([m["reach_n"] for _, _, m in runs])
+            ax.plot(layers, reach, "s:", color="#6b7280", ms=5, label="outermost-particle reach (diag)")
+            fixed = np.array([m["runout_fixed2mm_n"] for _, _, m in runs])
+            ax.plot(layers, fixed, "^--", color="#0891b2", ms=5, label="toe at fixed 2 mm threshold (diag)")
+        ax.set_xlim(4.0, 13.0)
+        ax.set_xlabel("Vertical particle layers over H0 = 24 mm (H0/dx)")
+        ax.set_ylabel(ylab)
+        ax.set_title(title)
+        ax.grid(alpha=0.25)
+        ax.legend(fontsize=7.5, loc="best")
+
+    ax = axes[1, 1]
+    colors = ("#dc2626", "#d97706", "#2563eb")
+    for (label, n, m), col in zip(runs, colors):
+        xp, hp = sym_profile(m["xs"], m["hs"])
+        ax.plot(xp / m["l0"], hp / m["l0"], color=col, lw=1.6, label=f"{label} ({n} layers), toe {m['runout_n'] + 1:.3f}")
+    l0 = m0["l0"]
+    ax.plot([0, 1, 1], [0.5, 0.5, 0.0], color="#111827", ls="--", lw=1.0, label="initial column")
+    for xv, ls, lab in ((1.0 + 1.2 * 0.5, "-", "Series A 1+1.2a"), (1.0 + m0["r_band"][0], ":", "band lower edge")):
+        ax.axvline(xv, color="#6b7280", ls=ls, lw=1.0, label=lab)
+    ax.set_xlim(0.0, 2.0)
+    ax.set_ylim(0.0, 0.6)
+    ax.set_xlabel("x / L0")
+    ax.set_ylabel("h(x) / L0")
+    ax.set_title("(d) Final a = 0.5 deposits by resolution")
+    ax.grid(alpha=0.25)
+    ax.legend(fontsize=7.5, loc="upper right")
+    fig.savefig(PLOTS / "lube2005_a0p5_resolution.png", dpi=170)
+    plt.close(fig)
+    print(f"Wrote {path}")
+    print(f"Wrote {PLOTS / 'lube2005_a0p5_resolution.png'}")
+    return rows
+
+
 def main() -> None:
     PLOTS.mkdir(exist_ok=True)
     rows = []
@@ -164,36 +366,14 @@ def main() -> None:
     transients: dict[str, dict[str, tuple[float, float, np.ndarray, np.ndarray]]] = {}
 
     for label, cfg_name, res_dir, expect in CASES:
-        l0, h0, spacing = column_geometry(ROOT / cfg_name)
-        a = h0 / l0
-        rdir = ROOT / res_dir
-        xs, hs = load_profile(rdir / "profile.csv")
-        fh = load_front_history(rdir / "front_history.csv")
-        tp = load_transient_profiles(rdir / "transient_profiles.csv")
-
-        h_max = float(np.max(hs))
-        toe = contiguous_toe(xs, hs, 0.5 * spacing)
-        runout_n = (toe - l0) / l0
-        height_n = h_max / l0
-        t_scale = math.sqrt(l0 / GRAVITY)
-        # Use front_reach time series (matches contiguous monolayer front to <2 mm)
-        r_inf = float(fh["front_reach"][-1])
-        t95 = measure_arrest_time(fh["t"], fh["front_reach"], l0, r_inf, 0.95)
-        t98 = measure_arrest_time(fh["t"], fh["front_reach"], l0, r_inf, 0.98)
-        t95_n = t95 / t_scale
-        t98_n = t98 / t_scale
-        area_n = compute_area_n(xs, hs, toe, h_max)
-
-        r_band = lube_runout_band(a)
-        h_band = lube_height_band(a)
-        t_band = lube_duration_band(a)
-        an_ok = (a <= 2.8) or (0.30 <= area_n <= 0.44)
-        band_accept = (
-            in_band(runout_n, r_band)
-            and in_band(height_n, h_band)
-            and in_band(t95_n, t_band)
-            and an_ok
-        )
+        m = measure_case(cfg_name, res_dir)
+        l0, a, spacing = m["l0"], m["a"], m["spacing"]
+        xs, hs, fh, tp = m["xs"], m["hs"], m["fh"], m["tp"]
+        h_max, toe = m["h_max"], m["toe"]
+        runout_n, height_n = m["runout_n"], m["height_n"]
+        t95_n, t98_n, area_n = m["t95_n"], m["t98_n"], m["area_n"]
+        r_band, h_band, t_band = m["r_band"], m["h_band"], m["t_band"]
+        band_accept = m["band_accept"]
         passed = band_accept if expect == "accept" else not band_accept
 
         rows.append(
@@ -397,6 +577,14 @@ def main() -> None:
     print(f"Wrote {PLOTS / 'lube2005_scaling.png'}")
     print(f"Wrote {PLOTS / 'lube2005_profiles.png'}")
 
+    resolution_study()
+
 
 if __name__ == "__main__":
-    main()
+    import sys
+
+    if "--resolution-only" in sys.argv[1:]:
+        PLOTS.mkdir(exist_ok=True)
+        resolution_study()
+    else:
+        main()
