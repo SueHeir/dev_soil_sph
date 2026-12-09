@@ -1,0 +1,8 @@
+case,ranks,layout,n_free,min_distance,sum_ke,pz,jz,avg_force_z,weight,case_band,max_rel_diff_vs_np1,mpi_status
+sphere_stl,1,1x1x1,49,0.003503535985205,0.006124989870675,0.009538676323732,-0.03403867632373,0.0,0.0,PASS: sdf_wall_verify 'sphere_bounce': kinetic energy rel err 1.654e-6 (<1e-4),0.0,PASS
+sphere_stl,2,2x1x1,49,0.003503535985205,0.006124989870675,0.009538676323732,-0.03403867632373,0.0,0.0,PASS: sdf_wall_verify 'sphere_bounce': kinetic energy rel err 1.654e-6 (<1e-4),0.0,PASS
+sphere_stl,4,4x1x1,49,0.003503535985205,0.006124989870675,0.009538676323732,-0.03403867632373,0.0,0.0,PASS: sdf_wall_verify 'sphere_bounce': kinetic energy rel err 1.654e-6 (<1e-4),0.0,PASS
+sphere_analytic,1,1x1x1,49,0.003504379765946,0.006124982677026,0.009752971954422,-0.03425297195442,0.0,0.0,PASS: sdf_wall_verify 'sphere_bounce': kinetic energy rel err 2.828e-6 (<1e-4),0.0,PASS
+sphere_analytic,2,2x1x1,49,0.003504379765946,0.006124982677026,0.009752971954422,-0.03425297195442,0.0,0.0,PASS: sdf_wall_verify 'sphere_bounce': kinetic energy rel err 2.828e-6 (<1e-4),0.0,PASS
+sphere_analytic,4,4x1x1,49,0.003504379765946,0.006124982677026,0.009752971954422,-0.03425297195442,0.0,0.0,PASS: sdf_wall_verify 'sphere_bounce': kinetic energy rel err 2.828e-6 (<1e-4),0.0,PASS
+sphere_parity,1,1x1x1,49,-8.437807409999998e-07,7.1936490002658116e-09,-0.00021429563069,0.00021429563069000346,0.0,0.0,|dP|/(M v0)=8.7606e-03 <= 9.0000e-02,0.0,PASS
