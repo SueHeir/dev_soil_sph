@@ -10,10 +10,14 @@ use field_geom::{box_mesh, closest_point_on_triangle, icosphere_mesh, to_binary_
 
 const R0: f64 = 0.004;
 
+/// Unique per call: tests run in parallel threads of one process and several
+/// round-trip the same mesh name, so pid alone lets one test delete another's file.
 fn scratch_path(name: &str) -> std::path::PathBuf {
+    static SEQ: std::sync::atomic::AtomicUsize = std::sync::atomic::AtomicUsize::new(0);
+    let seq = SEQ.fetch_add(1, std::sync::atomic::Ordering::Relaxed);
     let dir = std::env::temp_dir().join("soil_sph_sdf_wall_tests");
     std::fs::create_dir_all(&dir).unwrap();
-    dir.join(format!("{}_{}.stl", name, std::process::id()))
+    dir.join(format!("{}_{}_{}.stl", name, std::process::id(), seq))
 }
 
 fn stl_roundtrip(mesh: &TriangleMesh, name: &str) -> MeshSdf {

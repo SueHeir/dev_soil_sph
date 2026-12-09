@@ -11,3 +11,4 @@ examples/*/res_*/
 
 # local knowledge-graph tooling output
 graphify-out/
+__pycache__/
