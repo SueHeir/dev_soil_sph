@@ -37,7 +37,8 @@ sweep exits non-zero (FAIL).** 5/6 plotted cases PASS (`a=0.5`, `a=2`, `a=3`,
 `a=6`, `a=2 negctl`) and 1/6 honestly FAILS (`a=1` height `0.69 < 0.75`). The
 `a=2` resolution study also **FAILS**: `config_a` (5.0 mm) `2.50` PASS,
 **`config_b` (3.3 mm) run-out `2.30 < 2.40` FAIL**, `config_c` (2.5 mm) `3.30`
-PASS. No band is widened. Every case's own reported metrics, exit code and
+PASS. No band is widened. An independent second run of the same sweep on `mini-2` (`Elizabeths-Mac-Mini-2`,
+`arm64`) reproduced every per-case metric and exit code identically. Every case's own reported metrics, exit code and
 host are in [`plots/column_collapse_sweep_cases.csv`](plots/column_collapse_sweep_cases.csv);
 the plotted metrics (with `sim_host`) are in
 [`plots/column_collapse_results.csv`](plots/column_collapse_results.csv). The

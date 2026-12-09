@@ -192,7 +192,8 @@ Re-run 2026-12-09 from unchanged `main` on `mini-1` (`Elizabeths-Mac-Mini`,
 `grad_rho_valid` for `det(B_i) > 0.75`), `AV = (0.08, 0.60)`, and
 unrenormalized `velgrad`. Per-case metrics, exit codes and host:
 [`column_collapse/plots/column_collapse_sweep_cases.csv`](column_collapse/plots/column_collapse_sweep_cases.csv).
-`sweep.py` exits non-zero. Earlier revisions recorded `config_b` as `2.50`
+`sweep.py` exits non-zero. An independent second run of the same sweep on `mini-2` (`Elizabeths-Mac-Mini-2`,
+`arm64`) reproduced every per-case metric and exit code identically. Earlier revisions recorded `config_b` as `2.50`
 PASS, `a=1` run-out `1.45` and `a=6` `7.10 / 1.48`; current `main` does not
 reproduce those values.
 
