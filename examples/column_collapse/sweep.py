@@ -11,6 +11,7 @@ external band.
 from __future__ import annotations
 
 import csv
+import importlib.util
 import platform
 import re
 import subprocess
@@ -85,14 +86,24 @@ def run_case(binary: Path, config: str) -> bool:
     return passed
 
 
+def plotting_available() -> bool:
+    return importlib.util.find_spec("matplotlib") is not None
+
+
 def verify_plot_summary() -> bool:
     summary = HERE / "plots" / "column_collapse_results.csv"
     with summary.open(newline="", encoding="utf-8") as handle:
         rows = list(csv.DictReader(handle))
     if len(rows) != 6:
         raise RuntimeError(f"expected six plotted aspect/control results, found {len(rows)}")
-    if not (HERE / "plots" / "column_collapse_reference_bands.png").is_file():
-        raise RuntimeError("aspect-sweep reference-band figure was not generated")
+    if plotting_available():
+        if not (HERE / "plots" / "column_collapse_reference_bands.png").is_file():
+            raise RuntimeError("aspect-sweep reference-band figure was not generated")
+    else:
+        # Gates are evaluated from the CSV alone; the figure is evidence, not a
+        # gate. A stale committed PNG must not be mistaken for a fresh one.
+        print("WITHHELD-plot: matplotlib unavailable; reference-band figure not "
+              "regenerated on this host. Gate verdicts below are unaffected.")
     failed = [row["case"] for row in rows if row["run_result"] != "PASS"]
     if failed:
         print("FAIL: external-reference misses in " + ", ".join(failed))

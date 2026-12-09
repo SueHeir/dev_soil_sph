@@ -45,6 +45,17 @@ the plotted metrics (with `sim_host`) are in
 figure was rendered on elizabeth-hpc from the mini-1 deposit profiles, because
 the Macs' system `python3` (3.9) lacks `tomllib` and `matplotlib`.
 
+`sweep.py` now runs end-to-end under that Python 3.9: TOML is read through
+[`../toml_compat.py`](../toml_compat.py) (`tomllib` → `tomli` → a strict
+stdlib subset reader, checked equal to `tomllib` on every example config with
+`python3 examples/toml_compat.py --selftest`), and without `matplotlib` the
+figure is skipped with a `WITHHELD-plot` message while every gate is still
+evaluated from the CSVs. Re-run 2026-12-09 on `mini-1` with system Python 3.9
+(wall 1127 s) and on elizabeth-hpc (x86_64 Linux, `uv` + matplotlib): all 8
+cases and all 6 plotted gates give the same PASS/FAIL on both hosts, with the
+same metrics except `a=6` height `1.49` (mini-1) vs `1.50` (Linux), both inside
+`[1.22, 2.66]`. Both runs exit non-zero for the same two honest FAILs above.
+
 Earlier revisions of this page reported `config_b` `2.50` PASS, `a=1` run-out
 `1.45` and `a=6` `7.10 / 1.48`; current `main` does not reproduce those values.
 

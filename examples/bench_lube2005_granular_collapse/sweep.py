@@ -11,6 +11,7 @@ regenerates the plots and CSV summaries, and exits non-zero if any gate fails.
 from __future__ import annotations
 
 import csv
+import importlib.util
 import subprocess
 import sys
 from pathlib import Path
@@ -33,6 +34,15 @@ RESOLUTION_CASES = [
     "config_a0p5_dx3.toml",
     "config_a0p5_dx2.toml",
 ]
+
+
+# plot_results.py computes the toe/area/resolution gates with numpy and draws
+# them with matplotlib; without both those gates cannot be evaluated.
+POST_DEPS = ("numpy", "matplotlib")
+
+
+def missing_post_deps() -> list[str]:
+    return [m for m in POST_DEPS if importlib.util.find_spec(m) is None]
 
 
 def run_case(binary: Path, config: str) -> bool:
@@ -77,6 +87,15 @@ def main() -> int:
         )
         binary = ROOT / "target" / "release" / "examples" / "bench_lube2005_granular_collapse"
         case_ok = [run_case(binary, config) for config in CASES + RESOLUTION_CASES]
+        missing = missing_post_deps()
+        if missing:
+            print(
+                f"WITHHELD: post-processing gates and plots need {', '.join(missing)}, "
+                f"not installed for {sys.executable}. Per-case executable gates: "
+                f"{sum(case_ok)}/{len(case_ok)} exited 0. Re-run plot_results.py "
+                "with numpy+matplotlib to evaluate the remaining gates."
+            )
+            return 1
         subprocess.run([sys.executable, str(HERE / "plot_results.py")], cwd=ROOT, check=True)
         plot_ok = verify_plot_summary()
     except (OSError, RuntimeError, subprocess.CalledProcessError) as error:
