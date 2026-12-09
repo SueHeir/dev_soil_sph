@@ -68,7 +68,18 @@ CASES = {
     "d12h20": ("config_d12_h20.toml", "out_d12_h20", 8),  # 2nd resolution point, D/dx = 12
     # Added 08:45 UTC, after h20/d12h20 launched but before any of their output was read:
     "d24h20": ("config_d24_h20.toml", "out_d24_h20", 12),  # 3rd resolution point, reported only
+    # Added 2026-12-09 15:17 UTC, before any h20 force output was read: the original
+    # h20 launch's output was lost (no out_h20 on either Mac), so h20 was relaunched on
+    # mini-1 at 14:52 UTC; both Macs then went to load ~50-60 and it slowed to ~3 steps/s.
+    # An identical copy (only out_dir differs) was launched on elizabeth-hpc (x86_64 Linux).
+    "h20hpc": ("config_h20.toml", "out_h20_hpc", 8),
 }
+# Gate-selection rule, fixed at the same time and independent of the results:
+# the gate is h20 (mini-1) if it reached t U/D >= 71.9 within its cap; otherwise
+# h20hpc if it did; otherwise the gate run is incomplete and the verdict is FAIL
+# (incomplete), scored on whatever window exists.
+GATE_CANDIDATES = ("h20", "h20hpc")
+T_COMPLETE = 71.9
 
 # ---------------------------------------------------------------------------
 # Force-measure protocol for the resubmission, FIXED BEFORE the h20 / d12h20
@@ -90,7 +101,7 @@ CASES = {
 # ---------------------------------------------------------------------------
 LOWPASS_ST = 0.5
 LOWPASS_ORDER = 4
-FILTERED_CASES = {"h20", "d12h20", "d24h20"}
+FILTERED_CASES = {"h20", "h20hpc", "d12h20", "d24h20"}
 GATE_CASE = "h20"
 
 
@@ -184,7 +195,10 @@ def main() -> int:
             print(f"{lab}: WITHHELD (no {hist.relative_to(ROOT)})")
             continue
         res[lab] = analyze_history(hist, t_avg_start, filtered=lab in FILTERED_CASES)
-    primary = GATE_CASE if GATE_CASE in res else "d16"
+    done = [c for c in GATE_CANDIDATES if c in res and res[c]["t_end"] >= T_COMPLETE]
+    present = [c for c in GATE_CANDIDATES if c in res]
+    incomplete = not done
+    primary = done[0] if done else (present[0] if present else "d16")
     if primary not in res:
         print("FAIL: no gate-case output")
         return 1
@@ -199,6 +213,8 @@ def main() -> int:
         if r["filtered"]:
             ok = ok and abs(r["st_fft"] - r["strouhal"]) <= 0.10 * r["strouhal"]
         if lab == primary:
+            if lab in GATE_CANDIDATES and incomplete:
+                ok = False  # gate run did not reach t U/D = 72
             all_ok = ok
         print(f"{lab}: C_D={r['cd_mean']:.4f} (std {r['cd_std']:.4f})  St={r['strouhal']:.4f} "
               f"(FFT {r['st_fft']:.4f}; diag. band peak {r['st_fft_band']:.4f} amp {r['amp_fft_band']:.4f})  C_L rms={r['cl_rms']:.4f} amp={r['cl_amp']:.4f} "

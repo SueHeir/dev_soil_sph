@@ -47,7 +47,7 @@ cylinder at $\text{Re} = U_\infty D / \nu = 100$.
 - Sustained shedding: $C_{L,\text{rms}} \ge 0.05$, ≥ 3 cycles in the window,
   and open buffers actually spawned and removed particles.
 
-## Results
+## Results — first submission (10 D periodic, raw lift)
 
 **Verdict: FAIL** (`D/Δx = 16`, 4 MPI ranks, `Elizabeths-Mac-Mini-2`,
 `aarch64-apple-darwin`, `rustc 1.100.1`, 2026-12-09, wall 3122 s on a shared
@@ -93,6 +93,32 @@ reported as a diagnostic only.
 Artifacts: `plots/cylinder_re100_results.csv`, `plots/cylinder_re100_validation.png`,
 `out/force_history.csv` (raw `C_D`, `C_L` every 0.05 D/U; the per-rank wake
 snapshots are not committed, 2.5 MB).
+
+## Resubmission protocol (declared before any resubmission run)
+
+Committed in `e24d3f3` / `1c4709a` (author dates 2026-12-09 08:30 / 08:42
+UTC; hashes after the rebase on `main`), and in `sweep.py`, before any
+resubmission output was read (the `d12h20` run started 08:33 UTC). Bands are **unchanged**.
+
+- **Gate case `h20`** (`config_h20.toml`): `D/Δx = 16`, periodic height
+  **20 D** (blockage 5 %) instead of 10 D; otherwise identical to
+  `config.toml`, 8 ranks, `t U/D = 72`.
+- **Second resolution point `d12h20`** (`config_d12_h20.toml`): `D/Δx = 12`,
+  20 D, `dt` scaled by 16/12. Scored against the same bands and reported;
+  not part of the verdict.
+- **Third resolution point `d24h20`** (`config_d24_h20.toml`): `D/Δx = 24`,
+  20 D, 12 ranks; reported only (declared at 08:45 UTC, after the other two
+  launched but before any of their output was read).
+- **Force measure.** `C_D` = arithmetic mean of the raw boundary-particle
+  drag over `t ≥ 35` (a linear filter cannot change a mean). `C_L` is
+  low-passed with a zero-phase 4th-order Butterworth (`scipy.signal.butter`
+  + `filtfilt`) at `St_c = 0.5`, ~3× above the shedding band and ~6× below
+  the St ≈ 3–5 acoustic noise of the first run, before the unchanged
+  upward-mean-crossing St estimator. The FFT peak of the filtered `C_L`
+  must agree with that St within 10 %. Shedding requires filtered
+  `C_L,rms ≥ 0.05` and ≥ 3 cycles.
+
+@@RESUB_RESULTS@@
 
 ## Where this test is weak
 
