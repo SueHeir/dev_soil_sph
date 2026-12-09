@@ -109,6 +109,7 @@ fn insert_particle(
     sph.grad_rho_next[i] = [0.0; 3];
     sph.grad_rho_valid[i] = 0.0;
     sph.grad_rho_valid_next[i] = 0.0;
+    sph.open_boundary_id[i] = 0.0;
 }
 
 /// Setup system: fill each `[[sph.insert]]` block with a lattice of particles.

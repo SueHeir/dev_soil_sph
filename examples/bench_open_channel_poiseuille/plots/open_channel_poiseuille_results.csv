@@ -1,0 +1,5 @@
+# host=Elizabeths-Mac-Mini-2 (aarch64-apple-darwin, rustc 1.100.1), 2026-12-09
+case,n_fluid,total_spawned,total_removed,vel_rel_l2,v_max_meas,dp_dx_meas,dp_dx_exact,dp_dx_rel_err,max_transverse,rho_min,rho_max,verdict
+coarse,402,64,56,1.822695e-2,1.505506e-2,-1.184391e2,-1.200000e2,1.300742e-2,3.808873e-5,1.001644e3,1.019719e3,"PASS"
+fine,1036,156,144,1.931109e-2,1.532038e-2,-1.222014e2,-1.200000e2,1.834486e-2,2.377905e-5,1.000816e3,1.019734e3,"PASS"
+negctl,412,40,28,2.694862e-2,1.536769e-2,-3.500677e2,-1.200000e2,1.917231e0,1.910412e-5,1.002973e3,1.055889e3,"PASS (negative control rejected as expected)"

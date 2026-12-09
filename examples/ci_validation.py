@@ -41,6 +41,9 @@ SMOKE_SWEEPS: list[Sweep] = [
     # + sagitta-bound convergence plot. Its in-app 1/2/4-rank gate is run in
     # MPI_SWEEPS below, so the no-MPI tier skips it with --no-mpi.
     ("examples/sdf_wall_verify/sweep.py", ("--no-mpi",)),
+    # Validation (examples/VALIDATION.md, open Inlet/Outlet buffers): plane
+    # Poiseuille through Tafuni (2018) open buffers, serial, ~1 min.
+    ("examples/bench_open_channel_poiseuille/sweep.py", ()),
 ]
 
 # Green MPI verification drivers (require OpenMPI / `--features mpi_backend`).
@@ -48,6 +51,7 @@ MPI_SWEEPS: list[Sweep] = [
     ("examples/column_collapse/mpi_invariance.py", ()),
     ("examples/free_surface_profile/mpi_invariance.py", ()),
     ("examples/sdf_wall_verify/mpi_invariance.py", ()),
+    ("examples/bench_open_channel_poiseuille/mpi_invariance.py", ()),
 ]
 
 # All green gates (no-MPI + MPI).
@@ -78,6 +82,11 @@ DOCUMENTED_EXCLUSIONS: dict[str, str] = {
         "mass and rigidity PASS; pitch amplitude -31..-38%, surge drift, still-water "
         "pitch control FAIL); multi-hour MPI runs, retained outside green CI"
     ),
+    "examples/bench_cylinder_re100/sweep.py": (
+        "marginal PASS in examples/VALIDATION.md (C_D 1.637 vs ceiling 1.65, "
+        "~21% above references, no resolution trend; first submission FAIL); "
+        "two ~1.6 h 8-rank MPI runs, retained outside green CI"
+    ),
 }
 
 # Full skeptic-facing suite including the documented honest-FAIL sweeps.
@@ -87,6 +96,7 @@ ALL_SWEEPS: list[Sweep] = [
     ("examples/bench_lube2005_granular_collapse/sweep.py", ()),
     ("examples/bench_spheric_test2/sweep.py", ()),
     ("examples/bench_dualsphysics_floating_box/sweep.py", ()),
+    ("examples/bench_cylinder_re100/sweep.py", ("--cases", "h20,d12h20")),
 ]
 
 
