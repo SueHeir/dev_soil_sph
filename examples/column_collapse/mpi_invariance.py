@@ -12,6 +12,7 @@ from __future__ import annotations
 import csv
 import math
 import os
+import platform
 import re
 import shutil
 import subprocess
@@ -157,6 +158,7 @@ def main() -> int:
             "front_reach_diff_vs_1",
             "h_max_diff_vs_1",
             "status",
+            "host",
         ])
         for row in results:
             np_ranks = int(row["np"])
@@ -198,6 +200,7 @@ def main() -> int:
                 f"{front_diff:.3e}",
                 f"{hmax_diff:.3e}",
                 status,
+                f"{platform.node()} ({platform.machine()}, {platform.system()})",
             ])
             print(
                 f"np={np_ranks} vs np=1: profile_Linf={prof_diff:.3e} m, "
