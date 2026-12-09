@@ -57,6 +57,11 @@ DOCUMENTED_EXCLUSIONS: dict[str, str] = {
         "6-layer shallow column misses runout 0.458 < 0.510 and t_inf 2.931 > 2.917); "
         "retained outside green CI (run with --suite all or directly)"
     ),
+    "examples/bench_spheric_test2/sweep.py": (
+        "documented honest FAIL in examples/VALIDATION.md (H1-H4 wave gauges, "
+        "arrivals, and zero-g negctl PASS; P1-P8 acoustic ringing, wall leakage, "
+        "and fine-res t=3.94s AV=0 instability FAIL); retained outside green CI"
+    ),
 }
 
 # Full skeptic-facing suite including the documented honest-FAIL sweeps.
@@ -64,6 +69,7 @@ ALL_SWEEPS: list[Sweep] = [
     *FULL_SWEEPS,
     ("examples/column_collapse/sweep.py", ()),
     ("examples/bench_lube2005_granular_collapse/sweep.py", ()),
+    ("examples/bench_spheric_test2/sweep.py", ()),
 ]
 
 
