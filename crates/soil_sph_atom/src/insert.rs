@@ -10,7 +10,9 @@ use grass_scheduler::prelude::*;
 
 use soil_core::{Atom, AtomDataRegistry, Domain, ParticleStore, ScheduleSetupSet};
 
-use soil_sph_constitutive::pressure;
+use soil_sph_constitutive::{
+    tait_dp_drho, tait_hydrostatic_density, tait_pressure, ConstitutiveModel,
+};
 
 use crate::{SphAtom, SphConfig, SphMaterialTable};
 
@@ -101,6 +103,8 @@ fn insert_particle(
     sph.bnd_w_sum[i] = 0.0;
     sph.bnd_p_num[i] = 0.0;
     sph.bnd_s_num[i] = [0.0; 6];
+    sph.bnd_v_num[i] = [0.0; 3];
+    sph.bnd_visc_vel[i] = boundary_vel;
     sph.grad_rho[i] = [0.0; 3];
     sph.grad_rho_next[i] = [0.0; 3];
     sph.grad_rho_valid[i] = 0.0;
@@ -144,9 +148,9 @@ pub fn sph_insert_atoms(
             );
             std::process::exit(1);
         });
-        let params = &table.params[mat_idx];
-        let rho0 = ins.rest_density.unwrap_or(params.rho_c);
-        let p0 = pressure(rho0, params);
+        let model = *table.model(mat_idx);
+        let rho0 = ins.rest_density.unwrap_or_else(|| model.ref_density());
+        let p0 = model.eos_pressure(rho0);
         let h = ins.h_factor.unwrap_or(1.3) * ins.spacing;
         let mass = rho0 * ins.spacing.powi(3);
         let vel = ins.velocity.unwrap_or([0.0, 0.0, 0.0]);
@@ -165,14 +169,6 @@ pub fn sph_insert_atoms(
         let hydro = ins.hydrostatic_init.unwrap_or(false) && is_boundary <= 0.5;
         let z_top = ins.region_max[2];
         const G_STD: f64 = 9.81;
-        // At-rest lateral earth-pressure coefficient K_0 (elastic ν/(1-ν)
-        // clamped to the Drucker-Prager static yield cone √3(1-K_0)/(1+2K_0) ≤ μ_s).
-        let nu = (3.0 * params.k_bulk - 2.0 * params.g_shear)
-            / (2.0 * (3.0 * params.k_bulk + params.g_shear));
-        let k0_el = (nu / (1.0 - nu)).clamp(0.0, 1.0);
-        let sqrt3 = 3.0_f64.sqrt();
-        let k0_yield = ((sqrt3 - params.mu_s) / (sqrt3 + 2.0 * params.mu_s)).clamp(0.0, 1.0);
-        let k0 = k0_el.max(k0_yield);
 
         for &x in &xs {
             for &y in &ys {
@@ -180,15 +176,43 @@ pub fn sph_insert_atoms(
                     tag += 1;
                     let pos = [x, y, z];
                     if owns_position(&domain, &pos) {
-                        let (rho_i, p_i, s_i) = if hydro {
+                        let (rho_i, p_i, s_i, grad_rho_i) = if hydro {
                             let depth = (z_top - z).max(0.0);
-                            let sig_v = rho0 * G_STD * depth; // vertical overburden (-σ_zz)
-                            let p_h = (1.0 + 2.0 * k0) / 3.0 * sig_v;
-                            let s_h = (1.0 - k0) / 3.0 * sig_v;
-                            let rho_h = params.rho_c * (1.0 + p_h / params.k_bulk);
-                            (rho_h, p_h, [s_h, s_h, -2.0 * s_h, 0.0, 0.0, 0.0])
+                            match model {
+                                ConstitutiveModel::Granular(params) => {
+                                    // At-rest lateral earth-pressure coefficient K_0 (elastic
+                                    // ν/(1-ν) clamped to the Drucker-Prager static yield cone
+                                    // √3(1-K_0)/(1+2K_0) ≤ μ_s).
+                                    let nu = (3.0 * params.k_bulk - 2.0 * params.g_shear)
+                                        / (2.0 * (3.0 * params.k_bulk + params.g_shear));
+                                    let k0_el = (nu / (1.0 - nu)).clamp(0.0, 1.0);
+                                    let sqrt3 = 3.0_f64.sqrt();
+                                    let k0_yield = ((sqrt3 - params.mu_s)
+                                        / (sqrt3 + 2.0 * params.mu_s))
+                                        .clamp(0.0, 1.0);
+                                    let k0 = k0_el.max(k0_yield);
+                                    let sig_v = rho0 * G_STD * depth;
+                                    let p_h = (1.0 + 2.0 * k0) / 3.0 * sig_v;
+                                    let s_h = (1.0 - k0) / 3.0 * sig_v;
+                                    let rho_h = params.rho_c * (1.0 + p_h / params.k_bulk);
+                                    let dp_dz = -(1.0 + 2.0 * k0) / 3.0 * rho0 * G_STD;
+                                    (
+                                        rho_h,
+                                        p_h,
+                                        [s_h, s_h, -2.0 * s_h, 0.0, 0.0, 0.0],
+                                        [0.0, 0.0, dp_dz * params.rho_c / params.k_bulk],
+                                    )
+                                }
+                                ConstitutiveModel::Newtonian(fluid) => {
+                                    let rho_h = tait_hydrostatic_density(depth, G_STD, &fluid);
+                                    let p_h = tait_pressure(rho_h, &fluid);
+                                    let dp_dz = -rho_h * G_STD;
+                                    let drho_dz = dp_dz / tait_dp_drho(rho_h, &fluid);
+                                    (rho_h, p_h, [0.0; 6], [0.0, 0.0, drho_dz])
+                                }
+                            }
                         } else {
-                            (rho0, p0, [0.0; 6])
+                            (rho0, p0, [0.0; 6], [0.0; 3])
                         };
                         insert_particle(
                             &mut atom,
@@ -211,8 +235,7 @@ pub fn sph_insert_atoms(
                             let mut sph = registry.expect_mut::<SphAtom>("hydrostatic_init");
                             sph.dev_stress[idx] = s_i;
                             sph.dev_stress_elastic[idx] = s_i;
-                            let dp_dz = -(1.0 + 2.0 * k0) / 3.0 * rho0 * G_STD;
-                            sph.grad_rho[idx] = [0.0, 0.0, dp_dz * params.rho_c / params.k_bulk];
+                            sph.grad_rho[idx] = grad_rho_i;
                         }
                     }
                 }

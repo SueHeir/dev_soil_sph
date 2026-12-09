@@ -35,7 +35,7 @@ use soil_derive::AtomData;
 
 use soil_core::{register_atom_data, Atom, AtomData, AtomPlugin, Config, ScheduleSetupSet};
 
-use soil_sph_constitutive::MaterialParams;
+use soil_sph_constitutive::{ConstitutiveModel, MaterialParams, NewtonianFluidParams};
 
 pub mod insert;
 pub use insert::*;
@@ -126,6 +126,17 @@ pub struct SphAtom {
     /// `Σ_f s_f W_wf`; reset each step.
     #[zero]
     pub bnd_s_num: Vec<[f64; 6]>,
+    /// Adami et al. (2012) Eq. (22) boundary-extrapolation scratch: fluid
+    /// velocity numerator `Σ_f v_f W_wf` for no-slip dummy-velocity computation;
+    /// reset each step.
+    #[zero]
+    pub bnd_v_num: Vec<[f64; 3]>,
+    /// Adami et al. (2012) Eq. (22) extrapolated no-slip dummy velocity
+    /// `ṽ_w = 2 v_w − ⟨v_f⟩` for boundary particles, used by the Morris viscous
+    /// force on fluid–boundary pairs. Forwarded to ghosts so multi-rank MPI
+    /// fluid particles see identical no-slip wall velocities.
+    #[forward]
+    pub bnd_visc_vel: Vec<[f64; 3]>,
     /// Renormalized effective-density gradient `⟨∇ρ_eff⟩^L` (kg/m⁴) for Marrone
     /// et al. (2011) gradient-consistent δ-SPH density diffusion; forwarded to
     /// ghosts so fluid-fluid pairs cancel arbitrary linear pressure/density
@@ -177,6 +188,8 @@ impl SphAtom {
             bnd_w_sum: Vec::new(),
             bnd_p_num: Vec::new(),
             bnd_s_num: Vec::new(),
+            bnd_v_num: Vec::new(),
+            bnd_visc_vel: Vec::new(),
             grad_rho: Vec::new(),
             grad_rho_next: Vec::new(),
             grad_rho_valid: Vec::new(),
@@ -274,6 +287,64 @@ pub struct SphInsertConfig {
     pub hydrostatic_init: Option<bool>,
 }
 
+/// A single Newtonian weakly-compressible fluid from `[[sph.fluids]]`.
+#[derive(Deserialize, Clone)]
+#[serde(deny_unknown_fields)]
+pub struct SphFluidConfig {
+    /// Material name, referenced by particle insert blocks.
+    pub name: String,
+    /// Reference (rest) density `ρ_0` (kg/m³).
+    pub rho_0: f64,
+    /// Numerical reference sound speed `c_0` (m/s).
+    pub c_0: f64,
+    /// Tait polytropic exponent `γ`; default `7.0`.
+    #[serde(default = "default_gamma")]
+    pub gamma: f64,
+    /// Dynamic shear viscosity `μ` (Pa·s).
+    pub mu: f64,
+    /// Marrone et al. (2011) δ-SPH density-diffusion coefficient `δ`; default `0.1`.
+    #[serde(default = "default_delta_sph")]
+    pub delta_sph: f64,
+    /// Optional constant background pressure `p_b` (Pa); default `0.0`.
+    #[serde(default)]
+    pub p_background: f64,
+    /// Clamp negative pressures to `0.0` (free-surface flows); default `true`.
+    #[serde(default = "default_true")]
+    pub clamp_negative_pressure: bool,
+    /// Apply Morris viscous shear on fluid–boundary pairs with Adami no-slip
+    /// velocity extrapolation; default `false` (free-slip walls).
+    #[serde(default)]
+    pub no_slip_walls: bool,
+}
+
+fn default_gamma() -> f64 {
+    7.0
+}
+
+fn default_delta_sph() -> f64 {
+    0.1
+}
+
+fn default_true() -> bool {
+    true
+}
+
+impl SphFluidConfig {
+    /// Convert to the constitutive [`NewtonianFluidParams`].
+    pub fn to_params(&self) -> NewtonianFluidParams {
+        NewtonianFluidParams {
+            rho_0: self.rho_0,
+            c_0: self.c_0,
+            gamma: self.gamma,
+            mu: self.mu,
+            delta_sph: self.delta_sph,
+            p_background: self.p_background,
+            clamp_negative_pressure: self.clamp_negative_pressure,
+            no_slip_walls: self.no_slip_walls,
+        }
+    }
+}
+
 /// The `[sph]` config section.
 #[derive(Deserialize, Clone, Default)]
 #[serde(deny_unknown_fields)]
@@ -281,20 +352,30 @@ pub struct SphConfig {
     /// Granular material definitions.
     #[serde(default)]
     pub materials: Option<Vec<SphMaterialConfig>>,
+    /// Newtonian weakly-compressible fluid definitions.
+    #[serde(default)]
+    pub fluids: Option<Vec<SphFluidConfig>>,
     /// Particle insertion blocks.
     #[serde(default)]
     pub insert: Option<Vec<SphInsertConfig>>,
 }
 
-/// Named granular materials, each resolved to constitutive [`MaterialParams`].
+/// Named SPH materials (granular or Newtonian fluid), each resolved to a
+/// constitutive model.
 ///
-/// Type index `i` (the SOIL `Atom::atom_type`) maps to `params[i]` / `names[i]`.
+/// Type index `i` (the SOIL `Atom::atom_type`) maps to `models[i]` / `names[i]`.
+/// `params[i]` is kept synchronized for backward compatibility with granular
+/// callers.
 #[derive(Default)]
 pub struct SphMaterialTable {
     /// Material names, in type-index order.
     pub names: Vec<String>,
-    /// Constitutive parameters, in type-index order.
+    /// Granular constitutive parameters, in type-index order (for Newtonian
+    /// entries, carries a compatible placeholder with `rho_c = rho_0` and
+    /// `k_bulk = rho_0 c_0²`).
     pub params: Vec<MaterialParams>,
+    /// Authoritative constitutive model per material type index.
+    pub models: Vec<ConstitutiveModel>,
 }
 
 impl SphMaterialTable {
@@ -303,12 +384,38 @@ impl SphMaterialTable {
         Self::default()
     }
 
-    /// Append a material; returns its type index.
+    /// Append a granular material; returns its type index.
     pub fn add(&mut self, name: &str, params: MaterialParams) -> usize {
         let idx = self.names.len();
         self.names.push(name.to_string());
         self.params.push(params);
+        self.models.push(ConstitutiveModel::Granular(params));
         idx
+    }
+
+    /// Append a Newtonian weakly-compressible fluid; returns its type index.
+    pub fn add_newtonian(&mut self, name: &str, fluid: NewtonianFluidParams) -> usize {
+        let idx = self.names.len();
+        self.names.push(name.to_string());
+        self.params.push(MaterialParams {
+            mu_s: 0.0,
+            mu_2: 0.0,
+            i0: 0.0,
+            rho_s: fluid.rho_0,
+            rho_c: fluid.rho_0,
+            k_bulk: fluid.rho_0 * fluid.c_0 * fluid.c_0,
+            g_shear: 0.0,
+            d: 0.0,
+            restitution: 1.0,
+        });
+        self.models.push(ConstitutiveModel::Newtonian(fluid));
+        idx
+    }
+
+    /// Authoritative constitutive model for type index `idx`.
+    #[inline]
+    pub fn model(&self, idx: usize) -> &ConstitutiveModel {
+        &self.models[idx]
     }
 
     /// Look up a material's type index by name.
@@ -355,6 +462,11 @@ d = 0.5e-3"#,
         if let Some(ref materials) = cfg.materials {
             for mat in materials {
                 table.add(&mat.name, mat.to_params());
+            }
+        }
+        if let Some(ref fluids) = cfg.fluids {
+            for fl in fluids {
+                table.add_newtonian(&fl.name, fl.to_params());
             }
         }
         app.add_resource(table);
