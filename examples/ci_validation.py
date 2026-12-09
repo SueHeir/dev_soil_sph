@@ -2,11 +2,16 @@
 """Run the dev_soil_sph validation and verification suites.
 
 Follows the DIRT `examples/ci_validation.py` pattern:
-- `--suite smoke`: green no-MPI validation & verification sweeps
+- `--suite smoke`: green no-MPI validation & verification sweeps (the fast tier;
+                   `sdf_wall_verify/sweep.py` runs here with `--no-mpi`)
 - `--suite full`:  all green gates including the MPI 1/2/4-rank invariance gate
 - `--suite all`:   includes the documented honest-FAIL `column_collapse/sweep.py`
                    (exits non-zero while `a=1` deposit height remains `0.69 < 0.75`)
 - `--list`:        lists selected drivers, documented exclusions, and manifest accounting
+
+Every `examples/**/sweep.py` must be registered in a green tier or in
+`DOCUMENTED_EXCLUSIONS`; otherwise the manifest check exits 2 and names each
+UNLISTED driver.
 
 Demoted demos (`conduction_test`, `defluidization`, `haff_cooling`, `shear_heating`)
 do not have `sweep.py` drivers and are intentionally excluded from external validation.
@@ -32,12 +37,17 @@ SMOKE_SWEEPS: list[Sweep] = [
     ("examples/hydrostatic_column/sweep.py", ()),
     ("examples/simple_shear_mu_i/sweep.py", ()),
     ("examples/footpad/sweep.py", ()),
+    # Verification (examples/VERIFICATION.md §5): STL/SDF-wall unit parity gates
+    # + sagitta-bound convergence plot. Its in-app 1/2/4-rank gate is run in
+    # MPI_SWEEPS below, so the no-MPI tier skips it with --no-mpi.
+    ("examples/sdf_wall_verify/sweep.py", ("--no-mpi",)),
 ]
 
 # Green MPI verification drivers (require OpenMPI / `--features mpi_backend`).
 MPI_SWEEPS: list[Sweep] = [
     ("examples/column_collapse/mpi_invariance.py", ()),
     ("examples/free_surface_profile/mpi_invariance.py", ()),
+    ("examples/sdf_wall_verify/mpi_invariance.py", ()),
 ]
 
 # All green gates (no-MPI + MPI).
@@ -115,13 +125,17 @@ def validate_manifest() -> bool:
     if not missing and not stale and not duplicate_runs:
         return True
 
-    print("CI validation manifest is inconsistent:")
+    print("CI validation manifest is inconsistent (examples/ci_validation.py):")
     for path in missing:
-        print(f"  MISSING {path}")
+        print(
+            f"  UNLISTED {path}: this sweep.py is in neither a green tier "
+            "(SMOKE_SWEEPS / MPI_SWEEPS) nor DOCUMENTED_EXCLUSIONS; register it "
+            "in the tier matching its VALIDATION.md / VERIFICATION.md entry"
+        )
     for path in stale:
-        print(f"  STALE {path}")
+        print(f"  STALE {path}: listed in the manifest but no such sweep.py exists")
     for path in duplicate_runs:
-        print(f"  DUPLICATE {path}")
+        print(f"  DUPLICATE {path}: listed more than once in FULL_SWEEPS")
     return False
 
 
@@ -177,11 +191,12 @@ def main() -> int:
         for sweep, reason in DOCUMENTED_EXCLUSIONS.items():
             print(f"{sweep}: {reason}")
         green_sweep_py = sum(1 for p, _ in FULL_SWEEPS if p.endswith("/sweep.py"))
+        n_mpi = len(MPI_SWEEPS)
         print(
             "\nAccounting: "
             f"{green_sweep_py} green sweep.py + {len(DOCUMENTED_EXCLUSIONS)} excluded = "
             f"{len(discover_sweeps())} discovered sweep.py drivers "
-            f"(+ {len(MPI_SWEEPS)} MPI invariance driver)"
+            f"(+ {n_mpi} MPI invariance driver{'s' if n_mpi != 1 else ''})"
         )
         return 0
 
