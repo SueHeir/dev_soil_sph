@@ -31,6 +31,9 @@ soil_sph_kernel = { path = "crates/soil_sph_kernel", version = "0.1.0" }
 soil_sph_atom = { path = "crates/soil_sph_atom", version = "0.1.0" }
 soil_sph_physics = { path = "crates/soil_sph_physics", version = "0.1.0" }
 soil_sph_core = { path = "crates/soil_sph_core", version = "0.1.0" }
+soil_sph_sdf_wall = { path = "crates/soil_sph_sdf_wall", version = "0.1.0" }
+# Pure-Rust STL loader + BVH signed-distance field (zero external deps) from FIELD.
+field_geom = { git = "https://github.com/SueHeir/field.git", rev = "0a022ffdfb4f5a26e288a94ca5c51cea05eff182", version = "0.1.0" }
 serde = { version = "1", features = ["derive"] }
 
 [features]
@@ -46,6 +49,9 @@ soil_sph_core.workspace = true
 soil_sph_constitutive.workspace = true
 soil_deform.workspace = true
 toml = "0.8.23"
+# STL solid-wall contact (sdf_wall_verify example).
+soil_sph_sdf_wall.workspace = true
+field_geom.workspace = true
 
 # ── Validation & verification examples ───────────────────────────────────────
 
@@ -98,6 +104,10 @@ path = "examples/wcsph_verify/main.rs"
 [[example]]
 name = "bench_spheric_test2"
 path = "examples/bench_spheric_test2/main.rs"
+
+[[example]]
+name = "sdf_wall_verify"
+path = "examples/sdf_wall_verify/main.rs"
 
 [profile.release]
 opt-level = 3

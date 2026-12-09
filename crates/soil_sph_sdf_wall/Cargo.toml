@@ -1,0 +1,18 @@
+[package]
+name = "soil_sph_sdf_wall"
+version.workspace = true
+edition.workspace = true
+license.workspace = true
+repository.workspace = true
+description = "dev_soil_sph — arbitrary STL / signed-distance-field solid walls for SPH particle-wall contact, via field_geom::MeshSdf."
+
+[dependencies]
+soil_core.workspace = true
+grass_app.workspace = true
+grass_scheduler.workspace = true
+serde.workspace = true
+field_geom.workspace = true
+soil_sph_atom.workspace = true
+
+[dev-dependencies]
+toml = "0.8.23"
