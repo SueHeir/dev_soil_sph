@@ -52,12 +52,18 @@ DOCUMENTED_EXCLUSIONS: dict[str, str] = {
         "0.69 < 0.75); retained outside green CI so it cannot be mistaken for a "
         "regression (run with --suite all or directly)"
     ),
+    "examples/bench_lube2005_granular_collapse/sweep.py": (
+        "documented honest FAIL in examples/VALIDATION.md (7/8 cases PASS; a=0.5 "
+        "6-layer shallow column misses runout 0.458 < 0.510 and t_inf 2.931 > 2.917); "
+        "retained outside green CI (run with --suite all or directly)"
+    ),
 }
 
-# Full skeptic-facing suite including the documented honest-FAIL sweep.
+# Full skeptic-facing suite including the documented honest-FAIL sweeps.
 ALL_SWEEPS: list[Sweep] = [
     *FULL_SWEEPS,
     ("examples/column_collapse/sweep.py", ()),
+    ("examples/bench_lube2005_granular_collapse/sweep.py", ()),
 ]
 
 

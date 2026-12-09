@@ -1,0 +1,79 @@
+#!/usr/bin/env python3
+"""Run the Lube et al. (2005) PRE 72:041301 granular column collapse sweep.
+
+Builds and executes `bench_lube2005_granular_collapse` across all aspect ratios
+(a = 0.5, 1.0, 1.5, 2.0, 3.0, 5.0, 7.0) plus the over-frictional a=2 negative
+control, regenerates the plots and CSV summary, and exits non-zero if any gate
+fails.
+"""
+
+from __future__ import annotations
+
+import csv
+import subprocess
+import sys
+from pathlib import Path
+
+
+HERE = Path(__file__).resolve().parent
+ROOT = HERE.parents[1]
+CASES = [
+    "config_a0p5.toml",
+    "config_a1.toml",
+    "config_a1p5.toml",
+    "config_a2.toml",
+    "config_a3.toml",
+    "config_a5.toml",
+    "config_a7.toml",
+    "config_negctl.toml",
+]
+
+
+def run_case(binary: Path, config: str) -> bool:
+    print(f"=== {config} ===", flush=True)
+    completed = subprocess.run([str(binary), str(HERE / config)], cwd=ROOT)
+    passed = completed.returncode == 0
+    if not passed:
+        print(f"FAIL: {config} exit={completed.returncode}; expected 0")
+    return passed
+
+
+def verify_plot_summary() -> bool:
+    summary = HERE / "plots" / "lube2005_results.csv"
+    with summary.open(newline="", encoding="utf-8") as handle:
+        rows = list(csv.DictReader(handle))
+    if len(rows) != len(CASES):
+        raise RuntimeError(f"expected {len(CASES)} results, found {len(rows)}")
+    for img in ("lube2005_scaling.png", "lube2005_profiles.png"):
+        if not (HERE / "plots" / img).is_file():
+            raise RuntimeError(f"expected plot {img} was not generated")
+    failed = [row["case"] for row in rows if row["run_result"] != "PASS"]
+    if failed:
+        print("FAIL: Lube 2005 reference misses in " + ", ".join(failed))
+        return False
+    return True
+
+
+def main() -> int:
+    try:
+        subprocess.run(
+            ["cargo", "build", "--release", "--example", "bench_lube2005_granular_collapse"],
+            cwd=ROOT,
+            check=True,
+        )
+        binary = ROOT / "target" / "release" / "examples" / "bench_lube2005_granular_collapse"
+        case_ok = [run_case(binary, config) for config in CASES]
+        subprocess.run([sys.executable, str(HERE / "plot_results.py")], cwd=ROOT, check=True)
+        plot_ok = verify_plot_summary()
+    except (OSError, RuntimeError, subprocess.CalledProcessError) as error:
+        print(f"CHECKS FAILED: {error}")
+        return 1
+    if all(case_ok) and plot_ok:
+        print("ALL CHECKS PASSED: Lube et al. (2005) PRE 72:041301 benchmark sweep")
+        return 0
+    print("CHECKS FAILED: one or more Lube 2005 cases outside cited bands")
+    return 1
+
+
+if __name__ == "__main__":
+    raise SystemExit(main())

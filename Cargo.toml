@@ -87,6 +87,10 @@ path = "examples/conduction_test/main.rs"
 name = "defluidization"
 path = "examples/defluidization/main.rs"
 
+[[example]]
+name = "bench_lube2005_granular_collapse"
+path = "examples/bench_lube2005_granular_collapse/main.rs"
+
 [profile.release]
 opt-level = 3
 lto = "fat"
