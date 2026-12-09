@@ -1,0 +1,69 @@
+# Free-surface profile plugin MPI invariance case: a small quasi-2D granular
+# slump (300 mobile particles) on a frozen floor, x-decomposed by
+# mpi_invariance.py into 1x1x1 / 2x1x1 / 4x1x1 rank layouts.
+
+[comm]
+processors_x = 1
+processors_y = 1
+processors_z = 1
+
+[domain]
+x_low = -0.15
+x_high = 0.15
+y_low = 0.0
+y_high = 0.015
+z_low = -0.015
+z_high = 0.20
+boundary_x = "fixed"
+boundary_y = "periodic"
+boundary_z = "fixed"
+
+[neighbor]
+newton = false
+skin_fraction = 1.2
+bin_size = 0.02
+
+[gravity]
+gx = 0.0
+gy = 0.0
+gz = -9.81
+
+[sph]
+[[sph.materials]]
+name = "glass"
+mu_s = 0.38
+mu_2 = 0.64
+i0 = 0.28
+rho_s = 2500.0
+rho_c = 1500.0
+bulk_modulus = 3.75e6
+poisson = 0.3
+d = 0.5e-3
+restitution = 0.7
+
+[[sph.insert]]
+material = "glass"
+region_min = [-0.13, 0.0, -0.015]
+region_max = [0.13, 0.015, 0.0]
+spacing = 0.005
+frozen = true
+
+[[sph.insert]]
+material = "glass"
+region_min = [-0.025, 0.0, 0.0]
+region_max = [0.025, 0.015, 0.05]
+spacing = 0.005
+initial_temperature = 1.0e-5
+hydrostatic_init = true
+
+[output]
+dir = "examples/free_surface_profile/res"
+
+[thermo]
+columns = ["step", "atoms", "ke"]
+
+[[run]]
+name = "slump"
+steps = 4000
+thermo = 1000
+dt = 2.5e-5
