@@ -1,0 +1,9 @@
+config,n_fluid,runout_n,runout_band,height_n,height_band,max_speed,max_t,exit_code,result,host
+config_sweep_a0p5.toml,1200,0.73,"0.60,1.10",0.50,"0.38,0.62",2.297e-2,1.643e-6,0,PASS,"Elizabeths-Mac-Mini.local (arm64, Darwin)"
+config_sweep_a1.toml,600,1.35,"1.20,2.20",0.69,"0.75,1.25",1.998e-2,1.927e-6,1,FAIL,"Elizabeths-Mac-Mini.local (arm64, Darwin)"
+config_a.toml,300,2.50,"2.40,3.60",0.99,"0.80,1.70",8.118e-2,5.635e-6,0,PASS,"Elizabeths-Mac-Mini.local (arm64, Darwin)"
+config_b.toml,900,2.30,"2.40,3.60",0.94,"0.80,1.70",7.923e-2,1.358e-5,1,FAIL,"Elizabeths-Mac-Mini.local (arm64, Darwin)"
+config_c.toml,2400,3.30,"2.40,3.60",0.99,"0.80,1.70",7.047e-2,2.331e-5,0,PASS,"Elizabeths-Mac-Mini.local (arm64, Darwin)"
+config_sweep_a3.toml,450,4.10,"3.95,4.78",1.17,"0.95,2.02",4.405e-2,7.607e-6,0,PASS,"Elizabeths-Mac-Mini.local (arm64, Darwin)"
+config_sweep_a6.toml,900,7.50,"6.27,7.59",1.49,"1.22,2.66",2.379e-2,4.404e-6,0,PASS,"Elizabeths-Mac-Mini.local (arm64, Darwin)"
+config_negctl.toml,300,-0.10,"2.40,3.60",2.00,"0.80,1.70",7.536e-4,6.094e-8,0,PASS,"Elizabeths-Mac-Mini.local (arm64, Darwin)"

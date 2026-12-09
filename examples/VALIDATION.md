@@ -38,6 +38,8 @@ validation sweep (**5/6 gates PASS, 1/6 honest FAIL**).
 | Footpad bearing/sinkage | [`footpad`](footpad/README.md) | Empirical law + cross-code DEM (Bekker 1956/1969; Wong 2008; DIRT DEM) | `n ∈ [0.824, 1.600]`, `R² ≥ 0.90`, rise `≥ 500 Pa`, monotone (`≤ 2%` drop), zero-g rejected | `n = 0.975`, `R² = 0.947`, rise `1454.2 Pa` (83 samples), zero-g rejected (`n = 0.690`, `R² = 0.342`, `84.8 Pa`) | **PASS** |
 | Column collapse aspect sweep | [`column_collapse`](column_collapse/README.md) | Experimental envelope (Lube et al. 2005; Lajeunesse et al. 2005; LSP 2011 Eqs. 3.1–3.2) | Lube/Lajeunesse run-out & LSP height bands across `a = 0.5, 1, 2, 3, 6`, `a=2` `config_a/b/c`, plus `negctl` | `a=0.5`, `a=2` (`a/b/c`), `a=3`, `a=6`, `negctl` **PASS**; `a=1` height `0.69 < 0.75` **FAIL** | **FAIL** |
 | Lube et al. (2005) 1:1 granular collapse | [`bench_lube2005_granular_collapse`](bench_lube2005_granular_collapse/README.md) | Experimental paper replication (Lube et al. 2005, *PRE* **72**:041301, coarse quartz sand, `L_0 = 4.8 cm`) | Runout (Eqs. 3–4), height (Eqs. 6–7), duration `3.3 a^{1/2} ± 25%` (Eq. 17), `A_n ∈ [0.30, 0.44]` for `a > 2.8` (Eq. 11), plus `negctl` | `a=1.0, 1.5, 2.0, 3.0, 5.0, 7.0`, `negctl` **PASS** (7/8); `a=0.5` shallow 6-layer runout `0.458 < 0.510`, `t_∞ = 2.931 > 2.917` **FAIL**; `a=0.5` resolution ladder `Δx = 4/3/2 mm` runout `0.458/0.469/0.562`: 12-layer rung **PASS**, not converged | **FAIL** |
+| Column collapse aspect sweep | [`column_collapse`](column_collapse/README.md) | Experimental envelope (Lube et al. 2005; Lajeunesse et al. 2005; LSP 2011 Eqs. 3.1–3.2) | Lube/Lajeunesse run-out & LSP height bands across `a = 0.5, 1, 2, 3, 6`, `a=2` `config_a/b/c`, plus `negctl` | `a=0.5`, `a=2` (`config_a`, `config_c`), `a=3`, `a=6`, `negctl` **PASS**; `a=1` height `0.69 < 0.75` **FAIL**; `a=2` `config_b` run-out `2.30 < 2.40` **FAIL** | **FAIL** |
+| Lube et al. (2005) 1:1 granular collapse | [`bench_lube2005_granular_collapse`](bench_lube2005_granular_collapse/README.md) | Experimental paper replication (Lube et al. 2005, *PRE* **72**:041301, coarse quartz sand, `L_0 = 4.8 cm`) | Runout (Eqs. 3–4), height (Eqs. 6–7), duration `3.3 a^{1/2} ± 25%` (Eq. 17), `A_n ∈ [0.30, 0.44]` for `a > 2.8` (Eq. 11), plus `negctl` | `a=1.0, 1.5, 2.0, 3.0, 5.0, 7.0`, `negctl` **PASS** (7/8); `a=0.5` shallow 6-layer runout `0.458 < 0.510`, `t_∞ = 2.931 > 2.917` **FAIL** | **FAIL** |
 | SPHERIC Test #2 3-D dam break on a box | [`bench_spheric_test2`](bench_spheric_test2/README.md) | Experimental benchmark (Kleefsman et al. 2005, *JCP* **206**:363–393; MARIN / SPHERIC Test 2) | `H1..H4` NRMSE `≤ 0.15/0.12×3`, `H2/H3/P1` arrival `±0.10 s`, `P1` 20 ms peak `9.85±35% kPa`, `P1/P3` NRMSE `≤ 0.25`, `ρ_max/ρ_0 ≤ 1.05`, mass drift `≤ 1e-6`, plus `negctl` | `H1..H4` NRMSE (`0.114/0.069/0.062/0.044` at `37 mm`), all arrivals, and `negctl` **PASS**; `P1/P3` ringing (`0.387/0.282`), `ρ_max=1.22`, mass drift `5.2–12.9%`, `fine` panic at `t=3.94 s` **FAIL** | **FAIL** |
 
 See [`VERIFICATION.md`](VERIFICATION.md) for the paired `rest_state` equilibrium
@@ -185,19 +187,25 @@ run also asserts arrest (`max speed < 1 m/s`) and bounded granular temperature
 
 ### Aspect-ratio sweep & `a=2` resolution ladder (`sweep.py`)
 
-Measured on `Elizabeths-Mac-Mini-2` (`arm64`) with interior-only Marrone δ-SPH
-(`DELTA_SPH = 0.05`, explicit `grad_rho_valid` for `det(B_i) > 0.75`),
-`AV = (0.08, 0.60)`, and unrenormalized `velgrad`:
+Re-run 2026-12-09 from unchanged `main` on `mini-1` (`Elizabeths-Mac-Mini`,
+`arm64`, Darwin) with interior-only Marrone δ-SPH (`DELTA_SPH = 0.05`, explicit
+`grad_rho_valid` for `det(B_i) > 0.75`), `AV = (0.08, 0.60)`, and
+unrenormalized `velgrad`. Per-case metrics, exit codes and host:
+[`column_collapse/plots/column_collapse_sweep_cases.csv`](column_collapse/plots/column_collapse_sweep_cases.csv).
+`sweep.py` exits non-zero. An independent second run of the same sweep on `mini-2` (`Elizabeths-Mac-Mini-2`,
+`arm64`) reproduced every per-case metric and exit code identically. Earlier revisions recorded `config_b` as `2.50`
+PASS, `a=1` run-out `1.45` and `a=6` `7.10 / 1.48`; current `main` does not
+reproduce those values.
 
 | Case | Spacing / particles | Expectation | Run-out band | Measured run-out | Height band | Measured height | Result |
 |---|---|---|---:|---:|---:|---:|---|
 | `a=0.5` (`config_sweep_a0p5`) | 5.0 mm | accept | `[0.60, 1.10]` | `0.72` (`0.73` bin) | `[0.38, 0.62]` | `0.50` | **PASS** |
-| `a=1` (`config_sweep_a1`) | 5.0 mm | accept | `[1.20, 2.20]` | `1.45` | `[0.75, 1.25]` | `0.69` | **FAIL** |
+| `a=1` (`config_sweep_a1`) | 5.0 mm | accept | `[1.20, 2.20]` | `1.35` | `[0.75, 1.25]` | `0.69` | **FAIL** |
 | `a=2` (`config_a`, coarse) | 5.0 mm, 300 | accept | `[2.40, 3.60]` | `2.50` | `[0.80, 1.70]` | `0.99` | **PASS** |
-| `a=2` (`config_b`, medium) | 3.3 mm, 900 | accept | `[2.40, 3.60]` | `2.50` | `[0.80, 1.70]` | `0.95` | **PASS** |
+| `a=2` (`config_b`, medium) | 3.3 mm, 900 | accept | `[2.40, 3.60]` | `2.30` | `[0.80, 1.70]` | `0.94` | **FAIL** |
 | `a=2` (`config_c`, fine) | 2.5 mm, 2400 | accept | `[2.40, 3.60]` | `3.30` | `[0.80, 1.70]` | `0.99` | **PASS** |
 | `a=3` (`config_sweep_a3`) | 5.0 mm | accept | `[3.95, 4.78]` | `4.10` | `[0.95, 2.02]` | `1.17` | **PASS** |
-| `a=6` (`config_sweep_a6`) | 5.0 mm | accept | `[6.27, 7.59]` | `7.10` | `[1.22, 2.66]` | `1.48` | **PASS** |
+| `a=6` (`config_sweep_a6`) | 5.0 mm | accept | `[6.27, 7.59]` | `7.50` | `[1.22, 2.66]` | `1.49` | **PASS** |
 | `a=2 negctl` (`config_negctl`) | 5.0 mm, 300 | reject | `[2.40, 3.60]` | `-0.10` | `[0.80, 1.70]` | `2.00` | **PASS by rejection** |
 
 ### Negative control — falsifiability guard
@@ -217,8 +225,8 @@ not vacuous).
 
 1. **`a=1` deposit-height shortfall (`0.69` vs `[0.75, 1.25]`, FAIL):** The
    glass-bead `μ(I)` model (`μ_s = 0.38`, `μ_2 = 0.64`) lands `0.06 L_0` below
-   the Lube sand linear lower bound `0.75` at `a=1` while its run-out (`1.45`)
-   sits cleanly inside `[1.20, 2.20]`. Nine controlled ablations (including
+   the Lube sand linear lower bound `0.75` at `a=1` while its run-out (`1.35`)
+   sits inside `[1.20, 2.20]`. Nine controlled ablations (including
    15-layer resolution `H_0 = L_0 = 0.075 m` giving `0.71`, Marrone δ-SPH,
    Bonet–Lok `B_i⁻¹` on `velgrad`/`dρ/dt`/deviatoric stress, Balsara AV switch,
    `ρ ≥ ρ_c` floor, and higher `AV_ALPHA`) showed that this is not a resolution
@@ -229,15 +237,22 @@ not vacuous).
    window reflects published material/regime scatter across sand, rice, sugar,
    and glass beads, not a loosened numerical tolerance.
 3. **High `a` vs. continuum diagnostic:** At `a=6`, `dev_soil_sph` sits inside
-   the Lube/Lajeunesse power-law envelope (`7.10` in `[6.27, 7.59]`, height
-   `1.48` in `[1.22, 2.66]`), below the separate LSP continuum line (`13.20`).
+   the Lube/Lajeunesse power-law envelope (`7.50` in `[6.27, 7.59]`, height
+   `1.49` in `[1.22, 2.66]`), only `0.09` below the run-out upper edge,, below the separate LSP continuum line (`13.20`).
    Both references remain plotted.
 4. **Resolved `a=3` / `a=6` δ-SPH edge misses:** Replacing the implicit
    `grad_rho != [0, 0, 0]` gate with the explicit forwarded SoA flag
    `SphAtom::grad_rho_valid` (`det(B_i) > 0.75`) and pairing `DELTA_SPH = 0.05`
    with `AV = (0.08, 0.60)` brought both `a=3` (`4.10` in `[3.95, 4.78]`) and
-   `a=6` (`7.10` in `[6.27, 7.59]`) cleanly inside their experimental bands
-   while keeping `footpad` and all three `a=2` resolutions passing.
+   `a=6` (`7.10` in `[6.27, 7.59]`, now `7.50` on current `main`) inside
+   their experimental bands. The claim at the time that all three `a=2`
+   resolutions also passed is not reproduced by current `main`; see item 5.
+5. **`a=2` resolution study FAILS at the medium resolution (`config_b`,
+   3.3 mm, 900 particles):** run-out `2.30 < 2.40` (height `0.94` in band),
+   while the coarse `config_a` (5.0 mm, `2.50`) and fine `config_c` (2.5 mm,
+   `3.30`) pass. The run-out is therefore not monotone in resolution
+   (`2.50 → 2.30 → 3.30`), so this study does not demonstrate convergence of
+   the `a=2` run-out. `config_b` exits non-zero and the band is not widened.
 
 ---
 
@@ -431,3 +446,5 @@ are excluded from `ci_validation.py` external validation claims:
   - All 31 workspace unit tests and 1 doc-test passed; every validation metric reproduced committed numbers with **zero numerical drift**.
   - Added and passed the `column_collapse` MPI 1/2/4-rank invariance gate (`profile_Linf = 0.000e+00 m`).
   - Re-ran the `defluidization` demo smoke check: `T: 0.0500 -> 6.4361e-8 m²/s²`, `mean rho: 1375 -> 1482.5 kg/m³` (`max rho = 1500.3`), `70%` contact-supported, `bed height: 0.050 -> 0.0439 m`, `max speed: 1.763e-3 m/s` (PASS; still a demo, not an external validation).
+- **2026-12-09** (`main` at `8fdcea4`, sweep host `mini-1` = `Elizabeths-Mac-Mini` / `arm64` Darwin; MPI gate host `mini-1`):
+  - Stale-evidence refresh of `column_collapse` only. `sweep.py` exits non-zero: `a=1` height `0.69 < 0.75` **FAIL** (run-out now `1.35`, was recorded `1.45`), `a=2` `config_b` run-out `2.30 < 2.40` **FAIL** (was recorded as `2.50` PASS), `a=6` `7.50 / 1.49` PASS (was recorded `7.10 / 1.48`); `a=0.5`, `config_a`, `config_c`, `a=3`, `negctl` unchanged and PASS. MPI 1/2/4-rank invariance still bit-exact PASS, with `max_speed = 8.118e-2`, `max_t = 5.635e-6` (was recorded `8.126e-2` / `5.609e-6`). No band changed. The 2026-12-07 entry above is superseded for these cases.

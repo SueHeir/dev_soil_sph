@@ -61,8 +61,12 @@ Tolerances:
 | 2 | `2x1x1` | 300 | `2.50` | `0.99` | `0.087800` | `0.024800` | `0.000e+00 m` | **PASS** |
 | 4 | `4x1x1` | 300 | `2.50` | `0.99` | `0.087800` | `0.024800` | `0.000e+00 m` | **PASS** |
 
-All three rank counts also match identically in `max_speed = 8.126e-2 m/s` and
-`max_t = 5.609e-6 m²/s²`. Results are recorded in
+All three rank counts also match identically in `max_speed = 8.118e-2 m/s` and
+`max_t = 5.635e-6 m²/s²`. Measured 2026-12-09 on `mini-1`
+(`Elizabeths-Mac-Mini`, `arm64`, Darwin) from unchanged `main`; the CSV carries
+a `host` column. (The previously committed `8.126e-2` / `5.609e-6` were stale
+and are not reproduced by current `main`; the invariance verdict is unchanged.)
+Results are recorded in
 [`column_collapse/plots/column_collapse_mpi_invariance.csv`](column_collapse/plots/column_collapse_mpi_invariance.csv).
 
 Bit-exact invariance across decompositions is achieved by running
