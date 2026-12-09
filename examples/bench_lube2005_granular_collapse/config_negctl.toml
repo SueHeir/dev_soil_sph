@@ -1,0 +1,73 @@
+# Over-frictional negative control (must be rejected by Lube 2005 band).
+# Exact PDF Table I/II parameters: L0 = d_i = 4.8 cm, rho_s = 2600 kg/m^3,
+# d = 1.5 mm, angle of repose theta_r = 31 deg (mu_s = tan(31 deg) = 0.6009).
+
+[comm]
+processors_x = 1
+processors_y = 1
+processors_z = 1
+
+[domain]
+x_low = -0.32
+x_high = 0.32
+y_low = 0.0
+y_high = 0.012
+z_low = -0.012
+z_high = 0.14
+boundary_x = "fixed"
+boundary_y = "periodic"
+boundary_z = "fixed"
+
+[neighbor]
+newton = false
+skin_fraction = 1.2
+bin_size = 0.015
+
+[gravity]
+gx = 0.0
+gy = 0.0
+gz = -9.81
+
+[validation]
+aspect_ratio = 2
+expect = "reject"
+
+[sph]
+[[sph.materials]]
+name = "coarse_quartz_sand"
+mu_s = 2.0
+mu_2 = 2.5
+i0 = 0.28
+rho_s = 2600.0
+rho_c = 1560.0
+bulk_modulus = 3.90e6
+poisson = 0.30
+d = 1.5e-3
+restitution = 0.70
+
+[[sph.insert]]
+material = "coarse_quartz_sand"
+region_min = [-0.30, 0.0, -0.012]
+region_max = [0.30, 0.012, 0.0]
+spacing = 0.004
+frozen = true
+
+[[sph.insert]]
+material = "coarse_quartz_sand"
+region_min = [-0.048, 0.0, 0.0]
+region_max = [0.048, 0.012, 0.096]
+spacing = 0.004
+initial_temperature = 1.0e-5
+hydrostatic_init = true
+
+[output]
+dir = "examples/bench_lube2005_granular_collapse/res_negctl"
+
+[thermo]
+columns = ["step", "atoms", "ke"]
+
+[[run]]
+name = "collapse"
+steps = 20000
+thermo = 5000
+dt = 2.0e-5

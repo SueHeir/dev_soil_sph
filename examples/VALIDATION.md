@@ -37,6 +37,7 @@ validation sweep (**5/6 gates PASS, 1/6 honest FAIL**).
 | μ(I) return-map recovery | [`simple_shear_mu_i`](simple_shear_mu_i/README.md) | Empirical flow law (Jop, Forterre & Pouliquen 2006; GDR MiDi 2004) | `(μ_s, μ_2, I_0)` within 2% of `(0.380, 0.640, 0.280)`, max residual `≤ 5e-3`, RMS `≤ 2e-3`, I-collapse `≤ 5e-3` | `(0.38001, 0.63985, 0.28042)`, max `1.87e-4`, RMS `5.17e-6`, I-collapse `1.62e-3` (all 6 checks PASS) | **PASS** |
 | Footpad bearing/sinkage | [`footpad`](footpad/README.md) | Empirical law + cross-code DEM (Bekker 1956/1969; Wong 2008; DIRT DEM) | `n ∈ [0.824, 1.600]`, `R² ≥ 0.90`, rise `≥ 500 Pa`, monotone (`≤ 2%` drop), zero-g rejected | `n = 0.975`, `R² = 0.947`, rise `1454.2 Pa` (83 samples), zero-g rejected (`n = 0.690`, `R² = 0.342`, `84.8 Pa`) | **PASS** |
 | Column collapse aspect sweep | [`column_collapse`](column_collapse/README.md) | Experimental envelope (Lube et al. 2005; Lajeunesse et al. 2005; LSP 2011 Eqs. 3.1–3.2) | Lube/Lajeunesse run-out & LSP height bands across `a = 0.5, 1, 2, 3, 6`, `a=2` `config_a/b/c`, plus `negctl` | `a=0.5`, `a=2` (`a/b/c`), `a=3`, `a=6`, `negctl` **PASS**; `a=1` height `0.69 < 0.75` **FAIL** | **FAIL** |
+| Lube et al. (2005) 1:1 granular collapse | [`bench_lube2005_granular_collapse`](bench_lube2005_granular_collapse/README.md) | Experimental paper replication (Lube et al. 2005, *PRE* **72**:041301, coarse quartz sand, `L_0 = 4.8 cm`) | Runout (Eqs. 3–4), height (Eqs. 6–7), duration `3.3 a^{1/2} ± 25%` (Eq. 17), `A_n ∈ [0.30, 0.44]` for `a > 2.8` (Eq. 11), plus `negctl` | `a=1.0, 1.5, 2.0, 3.0, 5.0, 7.0`, `negctl` **PASS** (7/8); `a=0.5` shallow 6-layer runout `0.458 < 0.510`, `t_∞ = 2.931 > 2.917` **FAIL** | **FAIL** |
 
 See [`VERIFICATION.md`](VERIFICATION.md) for the paired `rest_state` equilibrium
 gate (`4.735e-15 m/s`) and `column_collapse` MPI 1/2/4-rank invariance gate
@@ -236,6 +237,79 @@ not vacuous).
    with `AV = (0.08, 0.60)` brought both `a=3` (`4.10` in `[3.95, 4.78]`) and
    `a=6` (`7.10` in `[6.27, 7.59]`) cleanly inside their experimental bands
    while keeping `footpad` and all three `a=2` resolutions passing.
+
+---
+
+## 5. Lube et al. (2005) 1:1 Quasi-2D Granular Column Collapse (`bench_lube2005_granular_collapse`)
+
+**Example & configs:** `bench_lube2005_granular_collapse` (`config_a0p5.toml`,
+`config_a1.toml`, `config_a1p5.toml`, `config_a2.toml`, `config_a3.toml`,
+`config_a5.toml`, `config_a7.toml`, `config_negctl.toml`).
+**Evidence tier:** Primary experimental paper replication — G. Lube,
+H. E. Huppert, R. S. J. Sparks & A. Freundt (2005), *Phys. Rev. E* **72**,
+041301, DOI [10.1103/PhysRevE.72.041301](https://doi.org/10.1103/PhysRevE.72.041301)
+(Series A symmetric quasi-2D collapse of coarse quartz sand, Tables I & II:
+`L_0 = d_i = 4.8 cm`, `ρ_s = 2600 kg/m³`, `d = 1.5 mm`, angle of repose
+`θ_r = 31° → μ_s = tan(31°) = 0.6009`; paired with standard GDR MiDi / Jop
+`μ(I)` closures `Φ_c = 0.60`, `μ_2 = 0.86`, `I_0 = 0.28`, `Δx = 4 mm`,
+`dt = 2.0×10⁻⁵ s`).
+
+### Quantitative observables and a priori Lube (2005) pass bands
+
+1. **Dimensionless runout `(L_∞ − L_0)/L_0`** (Eqs. 3–4, Figs. 9–10): Series A
+   `1.2 a` (`a ≤ 1.8`) / `1.9 a^{2/3}` (`a ≥ 2.8`) to Series B `1.6 a` /
+   `2.2 a^{2/3}` ±15% experimental scatter (contiguous monolayer toe
+   `h ≥ 0.5 Δx`, 2-bin gap guard).
+2. **Dimensionless final height `H_∞/L_0`** (Eqs. 6–7, Fig. 11): `a ± 15%`
+   (`a ≤ 1.15`); Series B `1.0 a^{2/5}` to Series A `1.1 a^{2/5}` ±15%
+   (`a > 1.15`).
+3. **Dimensionless collapse duration `t_∞ / √(L_0/g)`** (Eq. 17, Fig. 15):
+   `3.3 a^{1/2} ± 25%` (`t_∞` measured at 95% of final front excursion).
+4. **Transient `h(x, t)` profiles, front kinematics `D(T)`, & self-similar
+   deposit area `A_n`** (Eqs. 8–11, Figs. 3, 12, 14, 16): `A_n = ∫_0^1
+   (h/H_∞) d(x/L_∞) ∈ [0.30, 0.44]` around Lube's `A_n ≈ 0.37` for `a > 2.8`,
+   plus free-fall top check `h_f = H_0 − ½ g t²` at `t = 83 ms` (Fig. 14 inset).
+
+### Measured sweep (`mini-1` / `mini-2`, `aarch64-apple-darwin`)
+
+| Case | `(L_∞ − L_0)/L_0` (band) | `H_∞/L_0` (band) | `t_∞/√(L_0/g)` (band) | `A_n` (`a > 2.8`: `[0.30, 0.44]`) | Result |
+|---|---:|---:|---:|---:|---|
+| `a=0.5` | `0.458` (`[0.510, 0.920]`) | `0.496` (`[0.425, 0.575]`) | `2.931` (`[1.750, 2.917]`) | `0.687` (diag) | **FAIL** |
+| `a=1.0` | `1.125` (`[1.020, 1.840]`) | `0.878` (`[0.850, 1.150]`) | `3.503` (`[2.475, 4.125]`) | `0.537` (diag) | **PASS** |
+| `a=1.5` | `1.875` (`[1.530, 2.760]`) | `1.072` (`[1.000, 1.488]`) | `3.860` (`[3.031, 5.052]`) | `0.494` (diag) | **PASS** |
+| `a=2.0` | `2.542` (`[2.145, 3.747]`) | `1.212` (`[1.122, 1.669]`) | `4.146` (`[3.500, 5.834]`) | `0.475` (diag) | **PASS** |
+| `a=3.0` | `3.875` (`[3.359, 5.263]`) | `1.470` (`[1.319, 1.963]`) | `5.004` (`[4.287, 7.145]`) | `0.426` | **PASS** |
+| `a=5.0` | `5.625` (`[4.722, 7.398]`) | `1.832` (`[1.618, 2.408]`) | `6.076` (`[5.534, 9.224]`) | `0.419` | **PASS** |
+| `a=7.0` | `6.875` (`[5.910, 9.258]`) | `2.120` (`[1.851, 2.755]`) | `6.648` (`[6.548, 10.914]`) | `0.429` | **PASS** |
+| `a=2.0 neg` | `1.625` (`[2.145, 3.747]`) | `1.428` (`[1.122, 1.669]`) | `5.361` (`[3.500, 5.834]`) | `0.617` (diag) | **PASS (rejected)** |
+
+Runout across `a = 1.0..7.0` tracks Lube Series A (`1.2 a`, `1.9 a^{2/3}`) to
+within `1.1–6.3%` (`a = 3, 5, 7`: `3.875` vs `3.952`, `5.625` vs `5.556`,
+`6.875` vs `6.953`). At `a = 7.0`, the `t = 83 ms` column top matches Lube's
+free-fall height `h_f/L_0 = 6.30` (Fig. 14 inset), and all `a > 2.8` final
+profiles collapse onto a universal curve with `A_n = 0.42–0.43`.
+
+![Lube 2005 scaling and front kinematics](bench_lube2005_granular_collapse/plots/lube2005_scaling.png)
+
+![Lube 2005 transient and self-similar profiles](bench_lube2005_granular_collapse/plots/lube2005_profiles.png)
+
+Regenerated by `python3 examples/bench_lube2005_granular_collapse/sweep.py`.
+
+**Honest weakness:**
+1. **`a = 0.5` shallow-column shortfall (FAIL):** At `L_0 = 4.8 cm` and
+   `Δx = 4 mm`, `a = 0.5` has only 6 vertical fluid layers (`H_0 = 24 mm`),
+   under-predicting runout (`0.458 < 0.510`) and slightly exceeding the `t_95`
+   duration upper bound (`2.931 > 2.917`) while preserving exact central height
+   (`0.496` vs `0.500`). The band is kept untouched and the miss stays **FAIL**.
+2. **Periodic-`y` slab vs. 10 cm channel sidewalls:** Neglects Plexiglas/wood
+   sidewall drag (which Lube Sec. IV.B notes is minimal during spreading for
+   `a ≤ 8` but affects late-stage thin avalanching).
+3. **Unmeasured μ(I) closures:** Lube et al. (2005) report `ρ_s`, `d`, and
+   `θ_r`, not `μ_2` or `I_0`; those use standard GDR MiDi / Jop (2006) values.
+4. **High-`a` arrest time and `A_n` bias:** `t_∞` (`t_95`) runs `11–24%` below
+   `3.3 a^{1/2}` and `A_n ≈ 0.42–0.43` sits slightly above Lube's `0.37`,
+   reflecting the sharper SPH arrest and slightly thicker monolayer toe at
+   `Δx = 4 mm` compared to `d = 1.5 mm` sand grains.
 
 ---
 

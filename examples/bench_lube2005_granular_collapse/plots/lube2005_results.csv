@@ -1,0 +1,9 @@
+case,config,aspect,expectation,runout_n,runout_lo,runout_hi,height_n,height_lo,height_hi,t_inf_n,t98_n,t_inf_lo,t_inf_hi,area_n,band_verdict,run_result
+a=0.5,config_a0p5.toml,0.50,accept,0.458,0.510,0.920,0.496,0.425,0.575,2.931,3.288,1.750,2.917,0.687,reject,FAIL
+a=1.0,config_a1.toml,1.00,accept,1.125,1.020,1.840,0.878,0.850,1.150,3.503,3.788,2.475,4.125,0.537,accept,PASS
+a=1.5,config_a1p5.toml,1.50,accept,1.875,1.530,2.760,1.072,1.000,1.488,3.860,4.289,3.031,5.052,0.494,accept,PASS
+a=2.0,config_a2.toml,2.00,accept,2.542,2.145,3.747,1.212,1.122,1.669,4.146,4.432,3.500,5.834,0.475,accept,PASS
+a=3.0,config_a3.toml,3.00,accept,3.875,3.359,5.263,1.470,1.319,1.963,5.004,5.432,4.287,7.145,0.426,accept,PASS
+a=5.0,config_a5.toml,5.00,accept,5.625,4.722,7.398,1.832,1.618,2.408,6.076,6.648,5.534,9.224,0.419,accept,PASS
+a=7.0,config_a7.toml,7.00,accept,6.875,5.910,9.258,2.120,1.851,2.755,6.648,7.148,6.548,10.914,0.429,accept,PASS
+a=2.0 neg,config_negctl.toml,2.00,reject,1.625,2.145,3.747,1.428,1.122,1.669,5.361,5.575,3.500,5.834,0.617,reject,PASS
