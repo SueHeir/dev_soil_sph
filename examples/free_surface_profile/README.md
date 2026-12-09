@@ -51,3 +51,19 @@ This verifies the diagnostic's binning, reductions and bookkeeping, not any
 physics: the slump itself is only a source of particle motion. Only `x`-slab
 decompositions are exercised; the profile is measured about `x = 0` with a
 fixed grid (no moving origin, no `y` resolution).
+
+## Refactor equivalence (affected benchmark gates)
+
+`bench_lube2005_granular_collapse` and `column_collapse` were switched from
+their private recorders to this plugin. Every config of both was run from
+`origin/main` (`82407e9`) and from this branch on the same host (`mini-2`,
+`aarch64-apple-darwin`), dumps disabled, output dirs redirected; exit code,
+stdout, stderr and every output CSV were compared byte-for-byte (stdout after
+normalizing the output-directory path printed by `column_collapse`).
+
+| Gate | Cases | Exit codes | stdout / stderr | CSVs | Verdicts |
+|---|---|---|---|---|---|
+| `bench_lube2005_granular_collapse` | `a0p5 a1 a1p5 a2 a3 a5 a7 negctl` | identical | identical | `profile`, `front_history`, `transient_profiles` identical | 7 PASS, `a0p5` FAIL (unchanged, documented) |
+| `column_collapse` | `config, a, b, c, negctl, sweep_a0p5, sweep_a1, sweep_a3, sweep_a6` | identical | identical | `profile` identical | 7 PASS, `config_b` and `sweep_a1` FAIL (unchanged) |
+| Lube `a2` at 1/2/4 ranks (`mini-1`, `--features mpi_backend`) | `1x1x1 2x1x1 4x1x1` | identical | gate lines identical | all three CSVs identical before/after | PASS on every layout |
+| `column_collapse/mpi_invariance.py` (`mini-1`) | 1/2/4 ranks | 0 / 0 | identical | summary CSV identical before/after | PASS, bit-exact |
