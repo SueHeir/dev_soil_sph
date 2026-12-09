@@ -26,16 +26,24 @@
 //!   allocation-free register Neumaier compensated summation and writes only `i`,
 //!   eliminating reverse-communication timing conflicts and MPI neighbor-order drift.
 //!   The systems assert `!neighbor.newton`.
-//! - **Continuity density + interior Marrone δ-SPH:** density is carried as
-//!   integrated state (avoiding free-surface kernel-deficiency underestimates of
-//!   summation density). Interior particles with well-conditioned Bonet–Lok
-//!   renormalization matrix `det(B_i) > 0.75` apply Marrone et al. (2011) δ-SPH
-//!   density diffusion (`DELTA_SPH = 0.05`) to suppress acoustic pressure noise
-//!   without acting across under-supported free surfaces.
-//! - **Boundary treatment:** static frozen boundaries (`is_boundary == 1.0`) use
-//!   Adami et al. (2012) hydrostatic pressure/stress extrapolation; driven rigid
-//!   boundaries (`is_boundary == 2.0`, e.g. a penetrating footpad) retain
-//!   continuity density and constitutive stress.
+//! - **Continuity density + positivity floor + interior Marrone δ-SPH:** density
+//!   is carried as integrated state (avoiding free-surface kernel-deficiency
+//!   underestimates of summation density), strictly floored at `ρ ≥ ρ_min`
+//!   ([`SphDiluteGuard`]) so expanding ejecta never cross `ρ ≤ 0`. Interior
+//!   particles with well-conditioned Bonet–Lok renormalization matrix
+//!   `det(B_i) > 0.75` apply Marrone et al. (2011) δ-SPH density diffusion
+//!   (`DELTA_SPH = 0.05`) to suppress acoustic pressure noise without acting
+//!   across under-supported free surfaces. In the dilute ballistic regime
+//!   (`Kn = λ / h ≥ kn_cutoff` or `ρ ≤ ρ_min`), continuum kinetic theory is
+//!   disabled (`T_g = 0`) to prevent unphysical `1/Φ²` production runaway.
+//! - **Boundary treatment:** both static frozen boundaries (`is_boundary == 1.0`)
+//!   and driven / 6-DOF moving rigid boundaries (`is_boundary == 2.0`) use Adami
+//!   et al. (2012) Eq. (27) generalized hydrostatic extrapolation with boundary
+//!   acceleration `a_w`: `p_w = max(0, Σ_f (p_f + ρ_f (g − a_w)·r_wf) W_wf / Σ_f W_wf)`.
+//! - **6-DOF rigid-body coupling:** [`SphRigidBodyPlugin`] integrates arbitrary
+//!   3×3-inertia rigid bodies with unit quaternions, couples hydrodynamic/granular
+//!   reaction forces and torques from `is_boundary == 2.0` particles, and updates
+//!   per-particle positions, velocities, and accelerations for Adami Eq. (27).
 //! - **Kernel & timestep:** 3D Wendland C2 kernel (`soil_sph_kernel::Kernel::Dim3`),
 //!   explicit symplectic Velocity Verlet (`soil_verlet`) constrained by sound CFL
 //!   (`Δt ≤ 0.25 h / c_s`) and body-force (`Δt ≤ 0.25 √(h / |a|)`) limits.
@@ -55,9 +63,19 @@ use soil_core::{
 
 use soil_sph_atom::{SphAtom, SphAtomPlugin, SphMaterialTable};
 use soil_sph_constitutive::{
-    kt_conductivity, kt_cooling_rate, kt_production_rate, two_branch_stress,
+    kt_conductivity, kt_cooling_rate, kt_production_rate, pair_correlation, two_branch_stress,
+    MaterialParams,
 };
 use soil_sph_kernel::Kernel;
+
+pub mod rigid_body;
+pub use rigid_body::{
+    mat3_invert, mat3_mul, mat3_transpose, mat3_vec, quat_conjugate, quat_from_axis_angle,
+    quat_identity, quat_mul, quat_normalize, quat_rotate, quat_to_rot_matrix,
+    sph_rigid_body_accumulate_forces, sph_rigid_body_final_integrate,
+    sph_rigid_body_initial_integrate, vec3_cross, vec3_dot, SphRigidBodies, SphRigidBody,
+    SphRigidBodyPlugin,
+};
 
 /// Spatial dimension of the kernel (v0: 3D).
 const KERNEL: Kernel = Kernel::Dim3;
@@ -97,12 +115,87 @@ fn neumaier_add(sum: &mut f64, comp: &mut f64, val: f64) {
     *sum = t;
 }
 
-/// True for static frozen boundaries (`is_boundary == 1.0`), which use Adami
-/// hydrostatic extrapolation. Driven rigid boundaries (`is_boundary == 2.0`, e.g.
-/// a penetrating footpad) keep continuity density and constitutive stress.
+/// True for static frozen boundaries (`is_boundary == 1.0`).
 #[inline]
 fn is_static_boundary(flag: f64) -> bool {
     flag > 0.5 && flag < 1.5
+}
+
+/// True for any rigid boundary particle: static frozen (`is_boundary == 1.0`)
+/// or driven / 6-DOF moving rigid (`is_boundary == 2.0`). Both use Adami et al.
+/// (2012) Eq. (27) hydrostatic pressure/stress extrapolation with `(g − a_w)`.
+#[inline]
+fn is_rigid_boundary(flag: f64) -> bool {
+    flag > 0.5
+}
+
+// ── Dilute positivity floor & ballistic Knudsen cutoff ───────────────────────
+
+/// Continuity-density positivity floor and dilute ballistic Knudsen cutoff
+/// for the kinetic-theory granular-temperature branch.
+///
+/// Prevents rapidly expanding ejecta from driving integrated continuity density
+/// `ρ <= 0` (which would cause `V_j = m_j / ρ_j`, `σ_i / ρ_i²`, and KT
+/// transport terms to diverge) and turns off continuum kinetic theory (`T_g = 0`)
+/// once the local hard-sphere mean free path exceeds the smoothing length
+/// (`Kn = λ / h >= kn_cutoff`).
+#[derive(Clone, Copy, Debug)]
+pub struct SphDiluteGuard {
+    /// Minimum allowed continuity density as a fraction of the material's
+    /// critical density `ρ_c`: `ρ_min = rho_min_frac * ρ_c`.
+    /// Must be strictly positive; default `1.0e-2` (`0.01 * ρ_c`).
+    pub rho_min_frac: f64,
+    /// Dilute ballistic Knudsen-number cutoff `Kn = λ(Φ) / h` above which
+    /// continuum kinetic theory is invalid and `T_g` is cut off to `0.0`.
+    /// Default `1.0`.
+    pub kn_cutoff: f64,
+}
+
+impl Default for SphDiluteGuard {
+    fn default() -> Self {
+        Self {
+            rho_min_frac: 1.0e-2,
+            kn_cutoff: 1.0,
+        }
+    }
+}
+
+/// Strict positivity floor `ρ_min > 0` for a material's continuity density.
+#[inline]
+pub fn density_floor(mat: &MaterialParams, guard: &SphDiluteGuard) -> f64 {
+    (guard.rho_min_frac * mat.rho_c).max(f64::MIN_POSITIVE)
+}
+
+/// Local hard-sphere granular Knudsen number `Kn = λ(Φ) / h`, where
+/// `λ = d / (6 √2 Φ g₀(Φ))` is the 3D smooth-sphere mean free path.
+/// Returns `f64::INFINITY` when `ρ <= 0` or `h <= 0`.
+#[inline]
+pub fn granular_knudsen(rho: f64, h: f64, mat: &MaterialParams) -> f64 {
+    if rho <= 0.0 || h <= 0.0 || mat.rho_s <= 0.0 {
+        return f64::INFINITY;
+    }
+    let phi = rho / mat.rho_s;
+    let g0 = pair_correlation(phi);
+    let denom = 6.0 * std::f64::consts::SQRT_2 * phi * g0 * h;
+    if denom <= 0.0 {
+        f64::INFINITY
+    } else {
+        mat.d / denom
+    }
+}
+
+/// True when a fluid particle is in the dilute ballistic (free-molecular)
+/// regime where continuum kinetic theory breaks down: either at/below the
+/// density positivity floor (`ρ <= ρ_min`) or `Kn = λ / h >= kn_cutoff`.
+#[inline]
+pub fn is_dilute_ballistic(
+    rho: f64,
+    h: f64,
+    mat: &MaterialParams,
+    guard: &SphDiluteGuard,
+) -> bool {
+    let rho_min = density_floor(mat, guard);
+    rho <= rho_min || granular_knudsen(rho, h, mat) >= guard.kn_cutoff
 }
 
 /// Invert a 3×3 row-major matrix when well-conditioned (`det > 0.75`).
@@ -157,6 +250,7 @@ pub fn sph_density_velgrad(
     neighbor: Res<Neighbor>,
     registry: Res<AtomDataRegistry>,
     table: Res<SphMaterialTable>,
+    guard: Res<SphDiluteGuard>,
 ) {
     assert!(
         !neighbor.newton,
@@ -233,9 +327,10 @@ pub fn sph_density_velgrad(
         if gradw == [0.0, 0.0, 0.0] {
             continue;
         }
-        let vol_j = sph.particle_mass[j] / sph.density[j];
-        let mj = sph.particle_mass[j];
         let mat = &table.params[atoms.atom_type[i] as usize];
+        let rho_min = density_floor(mat, &guard);
+        let vol_j = sph.particle_mass[j] / sph.density[j].max(rho_min);
+        let mj = sph.particle_mass[j];
         // v_j − v_i
         let dvji = [
             atoms.vel[j][0] - atoms.vel[i][0],
@@ -302,20 +397,35 @@ pub fn sph_density_velgrad(
 
 // ── Density integration (PreForce, after pass 1) ─────────────────────────────
 
-/// Integrate the continuity density: `ρ_i += dρ/dt_i · dt` (fluid and driven
-/// rigid boundary particles; static frozen boundary particles receive
-/// hydrostatic-extrapolated density/pressure in [`sph_boundary_extrapolate`])
-/// and commit the double-buffered `grad_rho`.
-pub fn sph_integrate_density(atoms: Res<Atom>, registry: Res<AtomDataRegistry>) {
+/// Integrate the continuity density for fluid particles:
+/// `ρ_i = max(ρ_min, ρ_i + dρ/dt_i · dt)` (strictly positive floor via
+/// [`SphDiluteGuard`] so rapidly expanding ejecta never cross `ρ ≤ 0`) and
+/// commit the double-buffered `grad_rho`. All rigid boundary particles
+/// (`is_boundary == 1.0` static and `is_boundary == 2.0` driven/moving)
+/// receive hydrostatic-extrapolated density/pressure in
+/// [`sph_boundary_extrapolate`].
+pub fn sph_integrate_density(
+    atoms: Res<Atom>,
+    registry: Res<AtomDataRegistry>,
+    table: Res<SphMaterialTable>,
+    guard: Res<SphDiluteGuard>,
+) {
     let mut sph = registry.expect_mut::<SphAtom>("sph_integrate_density");
     let dt = atoms.dt;
     for i in 0..atoms.nlocal() as usize {
         sph.grad_rho[i] = sph.grad_rho_next[i];
         sph.grad_rho_valid[i] = sph.grad_rho_valid_next[i];
-        if is_static_boundary(sph.is_boundary[i]) {
+        if is_rigid_boundary(sph.is_boundary[i]) {
             continue;
         }
-        sph.density[i] += sph.drho_dt[i] * dt;
+        let mat = &table.params[atoms.atom_type[i] as usize];
+        let rho_min = density_floor(mat, &guard);
+        let rho_next = sph.density[i] + sph.drho_dt[i] * dt;
+        sph.density[i] = if rho_next.is_finite() {
+            rho_next.max(rho_min)
+        } else {
+            rho_min
+        };
     }
 }
 
@@ -326,7 +436,13 @@ pub fn sph_integrate_density(atoms: Res<Atom>, registry: Res<AtomDataRegistry>) 
 /// `∇·(κ∇T)_i = Σⱼ (mⱼ/ρⱼ)(κᵢ+κⱼ)(Tᵢ−Tⱼ)(rᵢⱼ·∇Wᵢⱼ)/(‖rᵢⱼ‖²+εh²)`.
 /// Reduces to `κ∇²T` for uniform κ; the sign diffuses heat hot→cold. κ uses the
 /// owner's material (base `atom_type` isn't forwarded — single-material v0).
-pub fn sph_conduction(atoms: Res<Atom>, neighbor: Res<Neighbor>, registry: Res<AtomDataRegistry>, table: Res<SphMaterialTable>) {
+pub fn sph_conduction(
+    atoms: Res<Atom>,
+    neighbor: Res<Neighbor>,
+    registry: Res<AtomDataRegistry>,
+    table: Res<SphMaterialTable>,
+    guard: Res<SphDiluteGuard>,
+) {
     let mut sph = registry.expect_mut::<SphAtom>("sph_conduction");
     let nlocal = atoms.nlocal() as usize;
     let mut cur_i: Option<usize> = None;
@@ -342,10 +458,21 @@ pub fn sph_conduction(atoms: Res<Atom>, neighbor: Res<Neighbor>, registry: Res<A
             lap_sum = 0.0;
             lap_comp = 0.0;
         }
+        if is_rigid_boundary(sph.is_boundary[i]) || is_rigid_boundary(sph.is_boundary[j]) {
+            continue;
+        }
         let ti = sph.temperature[i];
         let tj = sph.temperature[j];
         // No flux if both cold (κ = 0 there) — cheap skip.
         if ti <= 0.0 && tj <= 0.0 {
+            continue;
+        }
+        let mat = &table.params[atoms.atom_type[i] as usize];
+        let h = sph.h[i];
+        // Continuum conduction is invalid in the dilute ballistic regime.
+        if is_dilute_ballistic(sph.density[i], h, mat, &guard)
+            || is_dilute_ballistic(sph.density[j], sph.h[j], mat, &guard)
+        {
             continue;
         }
         let dx = [
@@ -353,17 +480,16 @@ pub fn sph_conduction(atoms: Res<Atom>, neighbor: Res<Neighbor>, registry: Res<A
             atoms.pos[i][1] - atoms.pos[j][1],
             atoms.pos[i][2] - atoms.pos[j][2],
         ];
-        let h = sph.h[i];
         let gradw = KERNEL.grad_w(dx, h);
         if gradw == [0.0, 0.0, 0.0] {
             continue;
         }
-        let mat = &table.params[atoms.atom_type[i] as usize];
         let ki = kt_conductivity(sph.density[i], ti, mat);
         let kj = kt_conductivity(sph.density[j], tj, mat);
         let r2 = dx[0] * dx[0] + dx[1] * dx[1] + dx[2] * dx[2];
         let rdotgw = dx[0] * gradw[0] + dx[1] * gradw[1] + dx[2] * gradw[2];
-        let vol_j = sph.particle_mass[j] / sph.density[j];
+        let rho_min = density_floor(mat, &guard);
+        let vol_j = sph.particle_mass[j] / sph.density[j].max(rho_min);
         neumaier_add(
             &mut lap_sum,
             &mut lap_comp,
@@ -379,35 +505,48 @@ pub fn sph_conduction(atoms: Res<Atom>, neighbor: Res<Neighbor>, registry: Res<A
 
 /// Evolve the granular temperature `T` via `DT/Dt = P − Γ + (2/3ρ)∇·(κ∇T)`
 /// (collisional shear production, inelastic Haff cooling, and Brookshaw/Cleary
-/// harmonic-mean conduction). Per-particle; clamps `T ≥ 0`.
+/// harmonic-mean conduction). Per-particle; clamps `T ≥ 0` and cuts off
+/// `T = 0` in the dilute ballistic Knudsen regime ([`is_dilute_ballistic`])
+/// where continuum kinetic theory breaks down.
 pub fn sph_temperature_update(
     atoms: Res<Atom>,
     registry: Res<AtomDataRegistry>,
     table: Res<SphMaterialTable>,
+    guard: Res<SphDiluteGuard>,
 ) {
     let mut sph = registry.expect_mut::<SphAtom>("sph_temperature_update");
     let dt = atoms.dt;
     for i in 0..atoms.nlocal() as usize {
-        if is_static_boundary(sph.is_boundary[i]) {
+        if is_rigid_boundary(sph.is_boundary[i]) {
             continue;
         }
         let mat = &table.params[atoms.atom_type[i] as usize];
         let rho = sph.density[i];
+        if is_dilute_ballistic(rho, sph.h[i], mat, &guard) {
+            sph.temperature[i] = 0.0;
+            continue;
+        }
         let t = sph.temperature[i];
         let l = sph.velgrad[i];
         // dT/dt = production (shear heating) − dissipation + (2/3ρ)∇·(κ∇T).
-        let conduction = if rho > 0.0 { (2.0 / (3.0 * rho)) * sph.lap_t[i] } else { 0.0 };
+        let conduction = (2.0 / (3.0 * rho)) * sph.lap_t[i];
         let dt_dt = kt_production_rate(rho, t, &l, mat) + kt_cooling_rate(rho, t, mat) + conduction;
-        sph.temperature[i] = (t + dt_dt * dt).max(0.0);
+        let t_next = t + dt_dt * dt;
+        sph.temperature[i] = if t_next.is_finite() {
+            t_next.max(0.0)
+        } else {
+            0.0
+        };
     }
 }
 
 // ── Constitutive update (PreForce, after integration) ────────────────────────
 
 /// Per-particle stress update for fluid particles: `p = EOS(ρ)` and the μ(I)
-/// return map evolving the deviatoric stress. Boundary particles are updated
-/// afterwards in [`sph_boundary_extrapolate`] using Adami hydrostatic pressure
-/// extrapolation from neighboring fluid particles.
+/// return map evolving the deviatoric stress. Rigid boundary particles (both
+/// static `is_boundary == 1.0` and driven/moving `is_boundary == 2.0`) are
+/// updated afterwards in [`sph_boundary_extrapolate`] using Adami hydrostatic
+/// pressure extrapolation from neighboring fluid particles.
 pub fn sph_constitutive_update(
     atoms: Res<Atom>,
     registry: Res<AtomDataRegistry>,
@@ -416,7 +555,7 @@ pub fn sph_constitutive_update(
     let mut sph = registry.expect_mut::<SphAtom>("sph_constitutive_update");
     let dt = atoms.dt;
     for i in 0..atoms.nlocal() as usize {
-        if is_static_boundary(sph.is_boundary[i]) {
+        if is_rigid_boundary(sph.is_boundary[i]) {
             continue;
         }
         let mat = &table.params[atoms.atom_type[i] as usize];
@@ -431,13 +570,15 @@ pub fn sph_constitutive_update(
     }
 }
 
-/// Adami et al. (2012) generalized wall boundary condition for frozen boundary
-/// particles: extrapolate pressure from neighboring fluid particles with the
-/// hydrostatic gravity correction
-/// `p_w = max(0, [Σ_f (p_f + ρ_f g·(x_w − x_f)) W_wf] / Σ_f W_wf)`,
-/// invert the granular EOS to set `ρ_w = ρ_c (1 + p_w / K)`, and evaluate the
-/// μ(I) deviatoric stress on the wall from its velocity gradient so the floor
-/// transmits physical basal friction without unphysical continuity-density spikes.
+/// Adami et al. (2012) Eq. (27) generalized wall boundary condition for both
+/// static frozen boundaries (`is_boundary == 1.0`) and driven / 6-DOF moving
+/// rigid boundaries (`is_boundary == 2.0`): extrapolate pressure from
+/// neighboring fluid particles with the hydrostatic + wall-acceleration
+/// correction
+/// `p_w = max(0, [Σ_f (p_f + ρ_f (g − a_w)·(x_w − x_f)) W_wf] / Σ_f W_wf)`,
+/// invert the granular EOS to set `ρ_w = ρ_c (1 + p_w / K)`, and mirror the
+/// fluid deviatoric stress onto the wall so walls transmit physical pressure
+/// and shear without unphysical continuity-density spikes or voids.
 /// Allocation-free SoA gather over `neighbor.pairs(nlocal)`.
 pub fn sph_boundary_extrapolate(
     atoms: Res<Atom>,
@@ -459,7 +600,7 @@ pub fn sph_boundary_extrapolate(
     let mut s_comp = [0.0f64; 6];
 
     for (i, j) in neighbor.pairs(nlocal) {
-        if !is_static_boundary(sph.is_boundary[i]) || sph.is_boundary[j] > 0.5 {
+        if !is_rigid_boundary(sph.is_boundary[i]) || is_rigid_boundary(sph.is_boundary[j]) {
             continue;
         }
         if cur_i != Some(i) {
@@ -488,9 +629,15 @@ pub fn sph_boundary_extrapolate(
         if w == 0.0 {
             continue;
         }
-        let g_dot_r = g[0] * dx[0] + g[1] * dx[1] + g[2] * dx[2];
+        let a_w = sph.boundary_acc[i];
+        let g_eff = [g[0] - a_w[0], g[1] - a_w[1], g[2] - a_w[2]];
+        let geff_dot_r = g_eff[0] * dx[0] + g_eff[1] * dx[1] + g_eff[2] * dx[2];
         neumaier_add(&mut w_sum, &mut w_comp, w);
-        neumaier_add(&mut p_sum, &mut p_comp, (sph.pressure[j] + sph.density[j] * g_dot_r) * w);
+        neumaier_add(
+            &mut p_sum,
+            &mut p_comp,
+            (sph.pressure[j] + sph.density[j] * geff_dot_r) * w,
+        );
         let sj = sph.dev_stress[j];
         for k in 0..6 {
             neumaier_add(&mut s_sum[k], &mut s_comp[k], sj[k] * w);
@@ -505,7 +652,7 @@ pub fn sph_boundary_extrapolate(
     }
 
     for i in 0..nlocal {
-        if !is_static_boundary(sph.is_boundary[i]) {
+        if !is_rigid_boundary(sph.is_boundary[i]) {
             continue;
         }
         let mat = &table.params[atoms.atom_type[i] as usize];
@@ -613,13 +760,16 @@ pub fn sph_momentum(
             neumaier_add(&mut f_sum[d], &mut f_comp[d], mi * mj * tg[d]);
         }
 
-        // Fluid-boundary contact: short-range non-penetration repulsion (for
-        // r < 0.769 h ≈ Δ) plus Coulomb basal friction F_t = -μ_s F_n v_t/(|v_t|+v_reg)
-        // on the total normal wall load (SPH pressure + repulsion). Symmetric
-        // across fluid/boundary pairs (Newton's third law) and active even when
-        // thin free-surface fronts dilate below ρ_c.
-        let i_fluid = sph.is_boundary[i] <= 0.5;
-        let j_fluid = sph.is_boundary[j] <= 0.5;
+        // Static fluid-boundary contact: short-range non-penetration repulsion
+        // (for r < 0.769 h ≈ Δ) plus Coulomb basal friction
+        // F_t = -μ_s F_n v_t/(|v_t|+v_reg) on the total normal wall load (SPH
+        // pressure + repulsion). Symmetric across fluid/static-wall pairs
+        // (Newton's third law) and active even when thin free-surface fronts
+        // dilate below ρ_c. Driven/moving rigid boundaries (`is_boundary == 2.0`)
+        // interact through Adami extrapolated pressure/stress + Monaghan AV
+        // without the stiff static-floor spring spike.
+        let i_fluid = !is_rigid_boundary(sph.is_boundary[i]);
+        let j_fluid = !is_rigid_boundary(sph.is_boundary[j]);
         if (i_static_bnd && j_fluid) || (j_static_bnd && i_fluid) {
             let i_bnd = i_static_bnd;
             let r2 = dx[0] * dx[0] + dx[1] * dx[1] + dx[2] * dx[2];
@@ -767,7 +917,7 @@ pub fn sph_freeze_boundary(
         }
         let bv = sph.boundary_vel[i];
         let driven = bv[0] != 0.0 || bv[1] != 0.0 || bv[2] != 0.0;
-        if driven {
+        if driven && sph.rigid_body_id[i] <= 0.5 {
             // Reaction = bed force on the footpad this step (before zeroing).
             for d in 0..3 {
                 fsum[d] += atoms.force[i][d];
@@ -814,6 +964,9 @@ impl Plugin for SphPhysicsPlugin {
         app.add_resource(SphPlateForce::default());
         if app.get_resource_ref::<SphGravity>().is_none() {
             app.add_resource(SphGravity { g: [0.0; 3] });
+        }
+        if app.get_resource_ref::<SphDiluteGuard>().is_none() {
+            app.add_resource(SphDiluteGuard::default());
         }
         app.add_update_system(
             sph_density_velgrad.label("sph_density"),
@@ -920,5 +1073,225 @@ mod tests {
         }
         assert_eq!(s1 + c1, 2.0);
         assert_eq!(s2 + c2, 2.0);
+    }
+
+    #[test]
+    fn density_floor_and_knudsen_cutoff_behave_physically() {
+        let mat = MaterialParams::glass_beads_v0();
+        let guard = SphDiluteGuard::default();
+        let h = 1.3 * 0.005;
+
+        let rho_min = density_floor(&mat, &guard);
+        assert!(rho_min > 0.0);
+        assert!((rho_min - 0.01 * mat.rho_c).abs() < 1e-12);
+
+        // Moderately dilute granular gas (Phi = 0.4, as in haff_cooling/shear_heating):
+        // deep continuum regime (Kn << 1), NOT cut off.
+        let kn_gas = granular_knudsen(1000.0, h, &mat);
+        assert!(kn_gas > 0.0 && kn_gas < 0.05, "Kn at Phi=0.4 was {kn_gas}");
+        assert!(!is_dilute_ballistic(1000.0, h, &mat, &guard));
+
+        // Very dilute ejecta (Phi = 0.006, rho = rho_min): strictly ballistic (Kn >= 1).
+        let kn_dilute = granular_knudsen(rho_min, h, &mat);
+        assert!(kn_dilute > 1.0, "Kn at rho_min was {kn_dilute}");
+        assert!(is_dilute_ballistic(rho_min, h, &mat, &guard));
+        assert!(is_dilute_ballistic(0.0, h, &mat, &guard));
+        assert!(is_dilute_ballistic(-5.0, h, &mat, &guard));
+    }
+
+    #[test]
+    fn sph_integrate_density_enforces_strict_positivity_and_skips_driven_boundaries() {
+        let mut app = App::new();
+        let mut atom = Atom::new();
+        atom.dt = 1.0e-3;
+        app.add_resource(atom);
+        app.add_resource(AtomDataRegistry::new());
+        soil_core::register_atom_data!(&mut app, SphAtom::new());
+
+        let mut table = SphMaterialTable::new();
+        let mat = MaterialParams::glass_beads_v0();
+        table.add("glass", mat);
+        let guard = SphDiluteGuard::default();
+        let rho_min = density_floor(&mat, &guard);
+
+        // Push 3 particles:
+        // 0: fluid under violent expansion (would go strongly negative without floor)
+        // 1: fluid with NaN drho_dt (must clamp safely to rho_min)
+        // 2: driven moving rigid boundary (is_boundary = 2.0, must be skipped)
+        {
+            let registry = app.get_resource_ref::<AtomDataRegistry>().unwrap();
+            let atom_cell = app.resource_cell(std::any::TypeId::of::<Atom>()).unwrap();
+            let mut atom_box = atom_cell.borrow_mut();
+            let atom = atom_box.downcast_mut::<Atom>().unwrap();
+            let mut store = soil_core::ParticleStore::new(atom, &registry);
+            for _ in 0..3 {
+                store.push_default_local(3).unwrap();
+            }
+            let mut sph = registry.expect_mut::<SphAtom>("test_setup");
+            for i in 0..3 {
+                sph.density[i] = mat.rho_c;
+                sph.h[i] = 0.0065;
+                sph.particle_mass[i] = mat.rho_c * 0.005_f64.powi(3);
+            }
+            sph.is_boundary[0] = 0.0;
+            sph.drho_dt[0] = -1.0e9;
+
+            sph.is_boundary[1] = 0.0;
+            sph.drho_dt[1] = f64::NAN;
+
+            sph.is_boundary[2] = 2.0;
+            sph.drho_dt[2] = -1.0e9;
+        }
+
+        app.add_resource(table);
+        app.add_resource(guard);
+        app.add_update_system(sph_integrate_density, ParticleSimScheduleSet::PreForce);
+        app.organize_systems();
+        app.run();
+
+        let reg = app.get_resource_ref::<AtomDataRegistry>().unwrap();
+        let sph = reg.expect::<SphAtom>("test_check");
+        assert_eq!(sph.density[0], rho_min);
+        assert_eq!(sph.density[1], rho_min);
+        assert_eq!(sph.density[2], mat.rho_c, "driven boundary must skip continuity integration");
+    }
+
+    #[test]
+    fn sph_temperature_update_cuts_off_ballistic_ejecta_and_preserves_dense_gas() {
+        let mut app = App::new();
+        let mut atom = Atom::new();
+        atom.dt = 1.0e-5;
+        app.add_resource(atom);
+        app.add_resource(AtomDataRegistry::new());
+        soil_core::register_atom_data!(&mut app, SphAtom::new());
+
+        let mut table = SphMaterialTable::new();
+        let mat = MaterialParams::glass_beads_v0();
+        table.add("glass", mat);
+        let guard = SphDiluteGuard::default();
+
+        {
+            let registry = app.get_resource_ref::<AtomDataRegistry>().unwrap();
+            let atom_cell = app.resource_cell(std::any::TypeId::of::<Atom>()).unwrap();
+            let mut atom_box = atom_cell.borrow_mut();
+            let atom = atom_box.downcast_mut::<Atom>().unwrap();
+            let mut store = soil_core::ParticleStore::new(atom, &registry);
+            for _ in 0..2 {
+                store.push_default_local(2).unwrap();
+            }
+            let mut sph = registry.expect_mut::<SphAtom>("test_setup");
+            // 0: dilute ballistic ejecta with huge shear and lap_t -> must cut off to T = 0.
+            sph.density[0] = density_floor(&mat, &guard);
+            sph.h[0] = 0.0065;
+            sph.temperature[0] = 0.5;
+            sph.velgrad[0] = [0.0, 500.0, 0.0, 0.0, 0.0, 0.0, 0.0, 0.0, 0.0];
+            sph.lap_t[0] = 1.0e6;
+            sph.is_boundary[0] = 0.0;
+
+            // 1: homogeneous moderately dilute gas (Phi = 0.4) -> must cool via Haff's law.
+            sph.density[1] = 1000.0;
+            sph.h[1] = 0.0065;
+            sph.temperature[1] = 0.01;
+            sph.velgrad[1] = [0.0; 9];
+            sph.lap_t[1] = 0.0;
+            sph.is_boundary[1] = 0.0;
+        }
+
+        app.add_resource(table);
+        app.add_resource(guard);
+        app.add_update_system(sph_temperature_update, ParticleSimScheduleSet::PreForce);
+        app.organize_systems();
+        app.run();
+
+        let reg = app.get_resource_ref::<AtomDataRegistry>().unwrap();
+        let sph = reg.expect::<SphAtom>("test_check");
+        assert_eq!(sph.temperature[0], 0.0, "ballistic ejecta T_g must be cut off to 0");
+        assert!(
+            sph.temperature[1] > 0.0 && sph.temperature[1] < 0.01,
+            "dense gas must cool smoothly: got {}",
+            sph.temperature[1]
+        );
+    }
+
+    #[test]
+    fn adami_extrapolation_handles_driven_moving_boundary_with_wall_acceleration() {
+        let mut app = App::new();
+        let mut atom = Atom::new();
+        atom.dt = 1.0e-5;
+        app.add_resource(atom);
+        app.add_resource(AtomDataRegistry::new());
+        soil_core::register_atom_data!(&mut app, SphAtom::new());
+
+        let mut table = SphMaterialTable::new();
+        let mat = MaterialParams::glass_beads_v0();
+        table.add("glass", mat);
+
+        let p_f = 500.0;
+        let rho_f = 1500.2;
+        let s_f = [10.0, -5.0, -5.0, 2.0, 0.0, 0.0];
+        let g = [0.0, 0.0, -9.81];
+        let a_w = [0.0, 0.0, 4.0];
+        {
+            let registry = app.get_resource_ref::<AtomDataRegistry>().unwrap();
+            let atom_cell = app.resource_cell(std::any::TypeId::of::<Atom>()).unwrap();
+            let mut atom_box = atom_cell.borrow_mut();
+            let atom = atom_box.downcast_mut::<Atom>().unwrap();
+            let mut store = soil_core::ParticleStore::new(atom, &registry);
+            for _ in 0..2 {
+                store.push_default_local(2).unwrap();
+            }
+            // Particle 0: fluid at z = 0.005 with p_f = 500 Pa, rho_f = 1500.2, dev_stress = s_f.
+            // Particle 1: driven moving rigid boundary (is_boundary = 2.0) at z = 0.000
+            // accelerating upward at a_w = [0, 0, +4.0] under g = [0, 0, -9.81].
+            atom.pos[0] = [0.0, 0.0, 0.005];
+            atom.pos[1] = [0.0, 0.0, 0.0];
+            let mut sph = registry.expect_mut::<SphAtom>("test_setup");
+            sph.h[0] = 0.0065;
+            sph.density[0] = rho_f;
+            sph.pressure[0] = p_f;
+            sph.dev_stress[0] = s_f;
+            sph.is_boundary[0] = 0.0;
+
+            sph.h[1] = 0.0065;
+            sph.density[1] = mat.rho_c;
+            sph.pressure[1] = 0.0;
+            sph.is_boundary[1] = 2.0;
+            sph.boundary_acc[1] = a_w;
+        }
+
+        // Build a minimal CSR neighbor list linking 0 <-> 1.
+        let mut neighbor = Neighbor::new();
+        neighbor.newton = false;
+        neighbor.neighbor_offsets = vec![0, 1, 2];
+        neighbor.neighbor_indices = vec![1, 0];
+
+        app.add_resource(neighbor);
+        app.add_resource(table);
+        app.add_resource(SphGravity { g });
+        app.add_update_system(sph_boundary_extrapolate, ParticleSimScheduleSet::PreForce);
+        app.organize_systems();
+        app.run();
+
+        let reg = app.get_resource_ref::<AtomDataRegistry>().unwrap();
+        let sph = reg.expect::<SphAtom>("test_check");
+        // Analytic Adami Eq. (27): p_w = p_f + rho_f * (g - a_w) . (x_w - x_f)
+        // Here x_w - x_f = [0, 0, -0.005], g - a_w = [0, 0, -13.81] -> +0.06905 * rho_f
+        let expect_p = p_f + rho_f * (g[2] - a_w[2]) * (0.0 - 0.005);
+        let expect_rho = mat.rho_c * (1.0 + expect_p / mat.k_bulk);
+        assert!(
+            (sph.pressure[1] - expect_p).abs() < 1e-10,
+            "got {}, expected {}",
+            sph.pressure[1],
+            expect_p
+        );
+        assert!(
+            (sph.density[1] - expect_rho).abs() < 1e-10,
+            "got {}, expected {}",
+            sph.density[1],
+            expect_rho
+        );
+        for k in 0..6 {
+            assert!((sph.dev_stress[1][k] - s_f[k]).abs() < 1e-12);
+        }
     }
 }
