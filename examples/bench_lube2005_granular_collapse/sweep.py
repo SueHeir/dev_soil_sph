@@ -3,8 +3,9 @@
 
 Builds and executes `bench_lube2005_granular_collapse` across all aspect ratios
 (a = 0.5, 1.0, 1.5, 2.0, 3.0, 5.0, 7.0) plus the over-frictional a=2 negative
-control, regenerates the plots and CSV summary, and exits non-zero if any gate
-fails.
+control, then the a = 0.5 matched vertical-resolution ladder (dx = 3 mm / 8
+layers and dx = 2 mm / 12 layers alongside the dx = 4 mm / 6-layer baseline),
+regenerates the plots and CSV summaries, and exits non-zero if any gate fails.
 """
 
 from __future__ import annotations
@@ -27,6 +28,11 @@ CASES = [
     "config_a7.toml",
     "config_negctl.toml",
 ]
+# a = 0.5 vertical-resolution ladder (config_a0p5.toml is the dx = 4 mm rung).
+RESOLUTION_CASES = [
+    "config_a0p5_dx3.toml",
+    "config_a0p5_dx2.toml",
+]
 
 
 def run_case(binary: Path, config: str) -> bool:
@@ -48,6 +54,14 @@ def verify_plot_summary() -> bool:
         if not (HERE / "plots" / img).is_file():
             raise RuntimeError(f"expected plot {img} was not generated")
     failed = [row["case"] for row in rows if row["run_result"] != "PASS"]
+    res_summary = HERE / "plots" / "lube2005_a0p5_resolution.csv"
+    with res_summary.open(newline="", encoding="utf-8") as handle:
+        res_rows = [r for r in csv.DictReader(handle) if r["run_result"] != "DIAG"]
+    if len(res_rows) != len(RESOLUTION_CASES) + 1:
+        raise RuntimeError(f"expected {len(RESOLUTION_CASES) + 1} resolution rows, found {len(res_rows)}")
+    if not (HERE / "plots" / "lube2005_a0p5_resolution.png").is_file():
+        raise RuntimeError("expected plot lube2005_a0p5_resolution.png was not generated")
+    failed += [f"a=0.5 {r['case']}" for r in res_rows if r["run_result"] != "PASS"]
     if failed:
         print("FAIL: Lube 2005 reference misses in " + ", ".join(failed))
         return False
@@ -62,7 +76,7 @@ def main() -> int:
             check=True,
         )
         binary = ROOT / "target" / "release" / "examples" / "bench_lube2005_granular_collapse"
-        case_ok = [run_case(binary, config) for config in CASES]
+        case_ok = [run_case(binary, config) for config in CASES + RESOLUTION_CASES]
         subprocess.run([sys.executable, str(HERE / "plot_results.py")], cwd=ROOT, check=True)
         plot_ok = verify_plot_summary()
     except (OSError, RuntimeError, subprocess.CalledProcessError) as error:
