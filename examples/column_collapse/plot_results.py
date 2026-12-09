@@ -77,8 +77,18 @@ def in_band(value: float, band: tuple[float, float]) -> bool:
     return lo <= value <= hi
 
 
+def case_hosts() -> dict[str, str]:
+    """Host provenance per config, as recorded by sweep.py when it ran the case."""
+    path = PLOTS / "column_collapse_sweep_cases.csv"
+    if not path.is_file():
+        return {}
+    with path.open(newline="", encoding="utf-8") as handle:
+        return {row["config"]: row.get("host", "unknown") for row in csv.DictReader(handle)}
+
+
 def main() -> None:
     PLOTS.mkdir(exist_ok=True)
+    hosts = case_hosts()
     rows = []
     for label, config_name, result_dir, expectation in CASES:
         r0, h0 = column_geometry(ROOT / config_name)
@@ -104,6 +114,7 @@ def main() -> None:
                 "height_hi": f"{h_band[1]:.2f}",
                 "band_verdict": "accept" if band_accept else "reject",
                 "run_result": "PASS" if passed else "FAIL",
+                "sim_host": hosts.get(config_name, "unknown"),
             }
         )
 
