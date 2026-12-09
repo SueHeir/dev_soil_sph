@@ -55,49 +55,49 @@ no_slip_walls = false
 [[sph.insert]]
 material = "water"
 region_min = [-0.15, -0.15, -0.15]
-region_max = [3.37, 1.15, 0.0]
+region_max = [3.3701, 1.1501, 0.0001]
 spacing = 0.05
 frozen = true
 
 [[sph.insert]]
 material = "water"
 region_min = [-0.15, -0.15, 0.0]
-region_max = [0.0, 1.15, 1.00]
+region_max = [0.0001, 1.1501, 1.0001]
 spacing = 0.05
 frozen = true
 
 [[sph.insert]]
 material = "water"
 region_min = [3.22, -0.15, 0.0]
-region_max = [3.37, 1.15, 1.00]
+region_max = [3.3701, 1.1501, 1.0001]
 spacing = 0.05
 frozen = true
 
 [[sph.insert]]
 material = "water"
 region_min = [0.0, -0.15, 0.0]
-region_max = [3.22, 0.0, 1.00]
+region_max = [3.2201, 0.0001, 1.0001]
 spacing = 0.05
 frozen = true
 
 [[sph.insert]]
 material = "water"
 region_min = [0.0, 1.00, 0.0]
-region_max = [3.22, 1.15, 1.00]
+region_max = [3.2201, 1.1501, 1.0001]
 spacing = 0.05
 frozen = true
 
 [[sph.insert]]
 material = "water"
 region_min = [0.6635, 0.2985, 0.0]
-region_max = [0.8245, 0.7015, 0.161]
+region_max = [0.8246, 0.7016, 0.1611]
 spacing = 0.05
 frozen = true
 
 [[sph.insert]]
 material = "water"
-region_min = [1.992, 0.0, 0.0]
-region_max = [3.220, 1.000, 0.550]
+region_min = [1.970, 0.0, 0.0]
+region_max = [3.2201, 1.0001, 0.5501]
 spacing = 0.05
 hydrostatic_init = false
 

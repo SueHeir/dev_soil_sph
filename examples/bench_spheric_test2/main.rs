@@ -161,10 +161,12 @@ fn measure_sensors(
 ) -> SampleRow {
     let n = atoms.nlocal() as usize;
     // Square gauge column half-width = 1.5 * spacing -> area = (3 * spacing)^2.
-    // Volume-integrated water height H_k = sum(V_i) / A_col matches resistance-wire
-    // gauges (int alpha dz), is immune to single splash droplets, and reduces linearly.
+    // Volume-integrated water height H_k = sum(V_0) / A_col using the conserved
+    // reference particle volume V_0 = spacing^3 (avoiding 1/rho inflation on
+    // rarefied free-surface splash droplets), matching resistance-wire gauges.
     let half_w = 1.5 * spacing;
     let col_area = (2.0 * half_w) * (2.0 * half_w);
+    let vol0 = spacing * spacing * spacing;
     let r_cut = 2.0 * h_probe;
     let r_cut2 = r_cut * r_cut;
 
@@ -200,11 +202,8 @@ fn measure_sensors(
 
         // Wave gauges H1..H4
         for (k, gauge) in H_GAUGES.iter().enumerate() {
-            if (pos[0] - gauge[0]).abs() <= half_w
-                && (pos[1] - gauge[1]).abs() <= half_w
-                && rho > 0.0
-            {
-                h_vol[k] += mass / rho;
+            if (pos[0] - gauge[0]).abs() <= half_w && (pos[1] - gauge[1]).abs() <= half_w {
+                h_vol[k] += vol0;
             }
         }
 

@@ -1,9 +1,9 @@
 # SPHERIC Benchmark Test #2 — Kleefsman et al. (2005) JCP 206:363-393 / MARIN
 # 1:1 3-D dam-break wave impact on a box obstacle — Medium resolution (dx = 0.03667 m)
-# 15 vertical fluid layers (0.55/15), ~13,365 fluid particles, t = 0..6.0 s (20,000 steps).
+# 15 vertical fluid layers (0.55/15), 13,770 fluid particles (34x27x15), t = 0..6.0 s (20,000 steps).
 
 [comm]
-processors_x = 4
+processors_x = 6
 processors_y = 1
 processors_z = 1
 
@@ -47,43 +47,43 @@ p_background = 0.0
 clamp_negative_pressure = true
 no_slip_walls = false
 
-# ── Tank floor (3 layers below z = 0) ────────────────────────────────────────
+# ── Tank floor (exact 3 layers below z = 0) ──────────────────────────────────
 [[sph.insert]]
 material = "water"
-region_min = [-0.1101, -0.1101, -0.1101]
-region_max = [3.3301, 1.1101, 0.0]
+region_min = [-0.11, -0.11, -0.11]
+region_max = [3.3301, 1.1101, 0.0001]
 spacing = 0.0366666667
 frozen = true
 
-# ── Left end wall (x < 0, 3 layers) ──────────────────────────────────────────
+# ── Left end wall (x < 0, exact 3 layers) ────────────────────────────────────
 [[sph.insert]]
 material = "water"
-region_min = [-0.1101, -0.1101, 0.0]
-region_max = [0.0, 1.1101, 1.00]
+region_min = [-0.11, -0.11, 0.0]
+region_max = [0.0001, 1.1101, 1.0001]
 spacing = 0.0366666667
 frozen = true
 
-# ── Right end wall (x > 3.22, 3 layers) ──────────────────────────────────────
+# ── Right end wall (x > 3.22, exact 3 layers) ────────────────────────────────
 [[sph.insert]]
 material = "water"
-region_min = [3.22, -0.1101, 0.0]
-region_max = [3.3301, 1.1101, 1.00]
+region_min = [3.22, -0.11, 0.0]
+region_max = [3.3301, 1.1101, 1.0001]
 spacing = 0.0366666667
 frozen = true
 
-# ── Front sidewall (y < 0, 3 layers) ─────────────────────────────────────────
+# ── Front sidewall (y < 0, exact 3 layers) ───────────────────────────────────
 [[sph.insert]]
 material = "water"
-region_min = [0.0, -0.1101, 0.0]
-region_max = [3.22, 0.0, 1.00]
+region_min = [0.0, -0.11, 0.0]
+region_max = [3.2201, 0.0001, 1.0001]
 spacing = 0.0366666667
 frozen = true
 
-# ── Back sidewall (y > 1.00, 3 layers) ───────────────────────────────────────
+# ── Back sidewall (y > 1.00, exact 3 layers) ─────────────────────────────────
 [[sph.insert]]
 material = "water"
 region_min = [0.0, 1.00, 0.0]
-region_max = [3.22, 1.1101, 1.00]
+region_max = [3.2201, 1.1101, 1.0001]
 spacing = 0.0366666667
 frozen = true
 
@@ -91,15 +91,15 @@ frozen = true
 [[sph.insert]]
 material = "water"
 region_min = [0.6635, 0.2985, 0.0]
-region_max = [0.8245, 0.7015, 0.161]
+region_max = [0.8246, 0.7016, 0.1611]
 spacing = 0.0366666667
 frozen = true
 
-# ── Initial water column (1.228 x 1.000 x 0.550 m, x in [1.992, 3.220]) ─────
+# ── Initial water column (34x27x15 = 13,770 particles, flush to x = 3.220) ──
 [[sph.insert]]
 material = "water"
-region_min = [1.992, 0.0, 0.0]
-region_max = [3.220, 1.000, 0.550]
+region_min = [1.9733333333, 0.0, 0.0]
+region_max = [3.2201, 1.0001, 0.5501]
 spacing = 0.0366666667
 hydrostatic_init = true
 

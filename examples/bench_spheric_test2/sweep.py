@@ -18,7 +18,7 @@ ROOT = HERE.parents[1]
 
 DEFAULT_CASES = [
     ("config_coarse.toml", 4),
-    ("config_medium.toml", 4),
+    ("config_medium.toml", 6),
     ("config_fine.toml", 6),
     ("config_negctl.toml", 4),
 ]
