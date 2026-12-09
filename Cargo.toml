@@ -109,6 +109,14 @@ path = "examples/bench_spheric_test2/main.rs"
 name = "sdf_wall_verify"
 path = "examples/sdf_wall_verify/main.rs"
 
+[[example]]
+name = "bench_open_channel_poiseuille"
+path = "examples/bench_open_channel_poiseuille/main.rs"
+
+[[example]]
+name = "bench_cylinder_re100"
+path = "examples/bench_cylinder_re100/main.rs"
+
 [profile.release]
 opt-level = 3
 lto = "fat"
