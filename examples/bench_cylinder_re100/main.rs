@@ -237,6 +237,9 @@ fn sample_cylinder_forces(
         let cd = fx / q_dyn;
         let cl = fz / q_dyn;
         hist.samples.push((t, cd, cl));
+        // Every sample also goes to stdout so a wall-clock-capped run still
+        // leaves a complete force history up to the cap (grep '^HIST,').
+        println!("HIST,{:.6},{:.8e},{:.8e}", t, cd, cl);
         if hist.samples.len().is_multiple_of(50) {
             let elapsed = params.start_instant.elapsed().as_secs_f64();
             println!(

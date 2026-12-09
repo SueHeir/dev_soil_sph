@@ -59,12 +59,46 @@ def parse_metrics(stdout: str) -> dict[str, float]:
 
 CASES = {
     # label: (config, out_dir, ranks)
+    # d16: original 10 D-periodic case (first submission; recorded FAIL, raw estimator).
     "d16": ("config.toml", "out", 4),
+    # d24: 10 D, D/dx = 24 (~4.5 h on a Mac; WITHHELD).
     "d24": ("config_d24.toml", "out_d24", 8),
+    # Resubmission cases, declared 2026-12-09 BEFORE either was run:
+    "h20": ("config_h20.toml", "out_h20", 8),          # GATE case: D/dx = 16, 20 D height
+    "d12h20": ("config_d12_h20.toml", "out_d12_h20", 8),  # 2nd resolution point, D/dx = 12
 }
 
+# ---------------------------------------------------------------------------
+# Force-measure protocol for the resubmission, FIXED BEFORE the h20 / d12h20
+# runs (committed ahead of them; see README "Resubmission protocol").
+#   * C_D  = arithmetic mean of the raw boundary-particle drag over t >= 35
+#            (a linear filter does not change a mean, so no filtering here).
+#   * C_L  is low-passed with a zero-phase 4th-order Butterworth filter
+#            (scipy.signal.butter + filtfilt) at cutoff St_c = 0.5 before the
+#            Strouhal and rms estimators are applied. St_c is ~3x the shedding
+#            band [0.145, 0.185] and ~6x below the WCSPH acoustic noise the
+#            first run showed at St ~ 3-5, so it cannot select the answer.
+#   * St   = upward mean crossings of the filtered C_L (same estimator as
+#            before); the FFT peak of the filtered C_L must agree within 10 %.
+#   * Shedding: filtered C_L rms >= 0.05 and >= 3 cycles.
+#   * Bands are the original a priori bands, unchanged.
+# The gate verdict is the h20 case. d12h20 is scored against the same bands
+# and reported, and the C_D change d12 -> d16 is reported as the resolution
+# trend; it is not part of the pass/fail.
+# ---------------------------------------------------------------------------
+LOWPASS_ST = 0.5
+LOWPASS_ORDER = 4
+FILTERED_CASES = {"h20", "d12h20"}
+GATE_CASE = "h20"
 
-def analyze_history(path: Path, t_avg_start: float) -> dict[str, float]:
+
+def lowpass(sig: np.ndarray, dt_s: float) -> np.ndarray:
+    from scipy.signal import butter, filtfilt
+    b, a = butter(LOWPASS_ORDER, LOWPASS_ST, btype="low", fs=1.0 / dt_s)
+    return filtfilt(b, a, sig)
+
+
+def analyze_history(path: Path, t_avg_start: float, filtered: bool = False) -> dict[str, float]:
     """Recompute C_D / C_L / St from force_history.csv with the same
     mean-crossing algorithm the Rust driver uses, plus an FFT cross-check."""
     ts, cds, cls = [], [], []
@@ -74,6 +108,9 @@ def analyze_history(path: Path, t_avg_start: float) -> dict[str, float]:
             cds.append(float(row["cd"]))
             cls.append(float(row["cl"]))
     ts_a, cds_a, cls_a = np.array(ts), np.array(cds), np.array(cls)
+    cls_raw = cls_a.copy()
+    if filtered:
+        cls_a = lowpass(cls_a, float(np.median(np.diff(ts_a))))
     mask = ts_a >= t_avg_start
     t_win, cd_win, cl_win = ts_a[mask], cds_a[mask], cls_a[mask]
     cl0 = cl_win - np.mean(cl_win)
@@ -93,7 +130,8 @@ def analyze_history(path: Path, t_avg_start: float) -> dict[str, float]:
     # Peak-to-peak / 2 lift amplitude, comparable to Tafuni (2018) Table 2.
     cl_amp = 0.5 * (float(np.max(cl_win)) - float(np.min(cl_win)))
     return {
-        "ts": ts_a, "cds": cds_a, "cls": cls_a,
+        "ts": ts_a, "cds": cds_a, "cls": cls_a, "cls_raw": cls_raw, "filtered": filtered,
+        "cl_rms_raw": float(np.std(cls_raw[mask])),
         "cd_mean": float(np.mean(cd_win)), "cd_std": float(np.std(cd_win)),
         "cl_rms": float(np.std(cl_win)), "cl_amp": cl_amp,
         "strouhal": float(st), "st_fft": st_fft,
@@ -124,7 +162,7 @@ def run_case(label: str) -> int:
 
 def main() -> int:
     ap = argparse.ArgumentParser(description=__doc__)
-    ap.add_argument("--cases", default="d16,d24", help="comma list of " + ",".join(CASES))
+    ap.add_argument("--cases", default="h20,d12h20", help="comma list of " + ",".join(CASES))
     ap.add_argument("--analyze-only", action="store_true",
                     help="skip the simulations; analyze existing out*/force_history.csv")
     ap.add_argument("--host", default="", help="host label recorded in the results CSV")
@@ -143,9 +181,10 @@ def main() -> int:
         if not hist.exists():
             print(f"{lab}: WITHHELD (no {hist.relative_to(ROOT)})")
             continue
-        res[lab] = analyze_history(hist, t_avg_start)
-    if "d16" not in res:
-        print("FAIL: primary d16 case has no output")
+        res[lab] = analyze_history(hist, t_avg_start, filtered=lab in FILTERED_CASES)
+    primary = GATE_CASE if GATE_CASE in res else "d16"
+    if primary not in res:
+        print("FAIL: no gate-case output")
         return 1
 
     PLOTS_DIR.mkdir(parents=True, exist_ok=True)
@@ -155,23 +194,33 @@ def main() -> int:
         ok = (CD_BAND[0] <= r["cd_mean"] <= CD_BAND[1]
               and ST_BAND[0] <= r["strouhal"] <= ST_BAND[1]
               and r["cl_rms"] >= CL_RMS_MIN and r["shedding_cycles"] >= 3)
-        all_ok &= ok
+        if r["filtered"]:
+            ok = ok and abs(r["st_fft"] - r["strouhal"]) <= 0.10 * r["strouhal"]
+        if lab == primary:
+            all_ok = ok
         print(f"{lab}: C_D={r['cd_mean']:.4f} (std {r['cd_std']:.4f})  St={r['strouhal']:.4f} "
               f"(FFT {r['st_fft']:.4f}; diag. band peak {r['st_fft_band']:.4f} amp {r['amp_fft_band']:.4f})  C_L rms={r['cl_rms']:.4f} amp={r['cl_amp']:.4f} "
-              f"cycles={int(r['shedding_cycles'])}  t_end={r['t_end']:.1f}  -> {'PASS' if ok else 'FAIL'}")
-        rows.append([lab, f"{r['t_end']:.3f}", f"{r['cd_mean']:.5f}", f"{r['cd_std']:.5f}",
+              f"raw C_L rms={r['cl_rms_raw']:.4f} filtered={r['filtered']} "
+              f"cycles={int(r['shedding_cycles'])}  t_end={r['t_end']:.1f}  -> {'PASS' if ok else 'FAIL'}"
+              f"{'  [GATE]' if lab == primary else '  [reported]'}")
+        rows.append([lab, "lowpass" if r["filtered"] else "raw", f"{r['t_end']:.3f}", f"{r['cd_mean']:.5f}", f"{r['cd_std']:.5f}",
                      f"{r['strouhal']:.5f}", f"{r['st_fft']:.5f}", f"{r['st_fft_band']:.5f}", f"{r['amp_fft_band']:.5f}", f"{r['cl_rms']:.5f}",
                      f"{r['cl_amp']:.5f}", str(int(r["shedding_cycles"])), "PASS" if ok else "FAIL"])
     with (PLOTS_DIR / "cylinder_re100_results.csv").open("w", newline="", encoding="utf-8") as fh:
         fh.write(f"# host={args.host or 'unrecorded'}; window t >= {t_avg_start}\n")
         w = csv.writer(fh)
-        w.writerow(["case", "t_end", "cd_mean", "cd_std", "strouhal", "st_fft", "st_fft_band_diag", "amp_fft_band_diag", "cl_rms",
+        w.writerow(["case", "cl_estimator", "t_end", "cd_mean", "cd_std", "strouhal", "st_fft", "st_fft_band_diag", "amp_fft_band_diag", "cl_rms",
                     "cl_amp", "shedding_cycles", "verdict"])
+        fh.write(f"# gate case = {primary}\n")
         w.writerows(rows)
 
-    m = res["d16"]
+    if "d12h20" in res and "h20" in res:
+        dcd = res["h20"]["cd_mean"] - res["d12h20"]["cd_mean"]
+        print(f"resolution trend: C_D(D/dx=16) - C_D(D/dx=12) = {dcd:+.4f}; "
+              f"St change {res['h20']['strouhal'] - res['d12h20']['strouhal']:+.4f}")
+    m = res[primary]
     ts_a, cds_a, cls_a, st_fft = m["ts"], m["cds"], m["cls"], m["st_fft"]
-    OUT_DIR_PLOT = HERE / CASES["d16"][1]
+    OUT_DIR_PLOT = HERE / CASES[primary][1]
 
     # Load wake snapshot across all rank CSVs.
     xs, zs, vxs, vzs = [], [], [], []
@@ -194,9 +243,10 @@ def main() -> int:
 
     ax1 = fig.add_subplot(gs[0, 0])
     ax1.plot(ts_a, cds_a, color="#1f77b4", lw=1.2, label=f"$C_D(t)$ (mean={m['cd_mean']:.3f})")
-    if "d24" in res:
-        ax1.plot(res["d24"]["ts"], res["d24"]["cds"], color="#8c564b", lw=0.9, alpha=0.8,
-                 label=f"$D/\\Delta x$=24 (mean={res['d24']['cd_mean']:.3f})")
+    for lab2, col in (("d24", "#8c564b"), ("d12h20", "#8c564b")):
+        if lab2 in res and lab2 != primary:
+            ax1.plot(res[lab2]["ts"], res[lab2]["cds"], color=col, lw=0.8, alpha=0.6,
+                     label=f"{lab2} (mean={res[lab2]['cd_mean']:.3f})")
     ax1.axhspan(CD_BAND[0], CD_BAND[1], color="#2ca02c", alpha=0.14, label="Ref band [1.20, 1.65]")
     ax1.axhline(1.35, color="#d62728", ls="--", lw=1.0, label="Liu et al. (1998) 1.35")
     ax1.axhline(1.33, color="#ff7f0e", ls=":", lw=1.1, label="Calhoun (2002) 1.33")
@@ -209,7 +259,10 @@ def main() -> int:
     ax1.legend(fontsize=7.5, loc="upper right")
 
     ax2 = fig.add_subplot(gs[0, 1])
-    ax2.plot(ts_a, cls_a, color="#9467bd", lw=1.1, label=f"$C_L(t)$ (RMS={m['cl_rms']:.3f})")
+    if m["filtered"]:
+        ax2.plot(ts_a, m["cls_raw"], color="#c5b0d5", lw=0.5, label="raw $C_L$")
+    ax2.plot(ts_a, cls_a, color="#9467bd", lw=1.1,
+             label=f"$C_L(t)${' low-pass St<0.5' if m['filtered'] else ''} (RMS={m['cl_rms']:.3f})")
     ax2.axvline(35.0, color="gray", ls="-.", lw=0.8)
     ax2.set_xlabel("Time $t U_\\infty / D$")
     ax2.set_ylabel("Lift coefficient $C_L$")
@@ -226,7 +279,7 @@ def main() -> int:
     ax3.axvline(11.5, color="cyan", ls="--", lw=0.9)
     ax3.set_aspect("equal")
     ax3.set_xlim(-3.8, 11.8)
-    ax3.set_ylim(-3.5, 3.5)
+    ax3.set_ylim(-3.5, 3.5)  # zoom on the wake
     ax3.set_xlabel("$x / D$")
     ax3.set_ylabel("$z / D$")
     ax3.set_title("Instantaneous Speed $|\\mathbf{u}| / U_\\infty$ Showing von Kármán Vortex Street")
