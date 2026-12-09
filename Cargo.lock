@@ -130,6 +130,11 @@ source = "registry+https://github.com/rust-lang/crates.io-index"
 checksum = "877a4ace8713b0bcf2a4e7eec82529c029f1d0619886d18145fea96c3ffe5c0f"
 
 [[package]]
+name = "field_geom"
+version = "0.1.0"
+source = "git+https://github.com/SueHeir/field.git?rev=0a022ffdfb4f5a26e288a94ca5c51cea05eff182#0a022ffdfb4f5a26e288a94ca5c51cea05eff182"
+
+[[package]]
 name = "find-msvc-tools"
 version = "0.1.17"
 source = "registry+https://github.com/rust-lang/crates.io-index"
@@ -644,6 +649,19 @@ dependencies = [
 ]
 
 [[package]]
+name = "soil_sph_sdf_wall"
+version = "0.1.0"
+dependencies = [
+ "field_geom",
+ "grass_app",
+ "grass_scheduler",
+ "serde",
+ "soil_core",
+ "soil_sph_atom",
+ "toml",
+]
+
+[[package]]
 name = "soil_verlet"
 version = "0.1.5"
 source = "git+https://github.com/SueHeir/soil.git?rev=7316cc8bd9f1ad3573a7ac89b972689e46bd0bc0#7316cc8bd9f1ad3573a7ac89b972689e46bd0bc0"
@@ -657,9 +675,11 @@ dependencies = [
 name = "sph-bin"
 version = "0.1.0"
 dependencies = [
+ "field_geom",
  "soil_deform",
  "soil_sph_constitutive",
  "soil_sph_core",
+ "soil_sph_sdf_wall",
  "toml",
 ]
 
