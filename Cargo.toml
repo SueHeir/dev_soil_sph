@@ -90,6 +90,8 @@ path = "examples/defluidization/main.rs"
 [[example]]
 name = "bench_lube2005_granular_collapse"
 path = "examples/bench_lube2005_granular_collapse/main.rs"
+
+[[example]]
 name = "wcsph_verify"
 path = "examples/wcsph_verify/main.rs"
 
