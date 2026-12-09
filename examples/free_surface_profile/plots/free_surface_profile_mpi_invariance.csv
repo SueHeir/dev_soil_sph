@@ -1,0 +1,4 @@
+np,history_rows,snapshots,n_mobile,t0_bit_identical,ke0_rel,bit_identical_values_t_gt_0,len_abs_max_m,speed_rel_max,ke_rel_max,t_arrest_diff_s,status
+1,21,4,300,True,0.000e+00,254/254,0.000e+00,0.000e+00,0.000e+00,0.000e+00,PASS
+2,21,4,300,True,0.000e+00,254/254,0.000e+00,0.000e+00,1.102e-15,0.000e+00,PASS
+4,21,4,300,True,0.000e+00,254/254,0.000e+00,0.000e+00,1.102e-15,0.000e+00,PASS
