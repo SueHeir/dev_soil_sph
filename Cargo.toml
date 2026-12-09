@@ -95,6 +95,10 @@ path = "examples/bench_lube2005_granular_collapse/main.rs"
 name = "wcsph_verify"
 path = "examples/wcsph_verify/main.rs"
 
+[[example]]
+name = "bench_spheric_test2"
+path = "examples/bench_spheric_test2/main.rs"
+
 [profile.release]
 opt-level = 3
 lto = "fat"
