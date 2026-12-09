@@ -66,6 +66,12 @@
 
 #![forbid(unsafe_code)]
 
+pub mod newtonian;
+pub use newtonian::{
+    marrone_delta_sph_drho_dt, morris_viscous_force, tait_density_from_pressure, tait_dp_drho,
+    tait_hydrostatic_density, tait_pressure, ConstitutiveModel, NewtonianFluidParams,
+};
+
 /// Symmetric 3×3 tensor stored as the six independent components
 /// `[xx, yy, zz, xy, xz, yz]`.
 ///

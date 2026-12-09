@@ -63,8 +63,9 @@ use soil_core::{
 
 use soil_sph_atom::{SphAtom, SphAtomPlugin, SphMaterialTable};
 use soil_sph_constitutive::{
-    kt_conductivity, kt_cooling_rate, kt_production_rate, pair_correlation, two_branch_stress,
-    MaterialParams,
+    kt_conductivity, kt_cooling_rate, kt_production_rate, marrone_delta_sph_drho_dt,
+    morris_viscous_force, pair_correlation, tait_density_from_pressure, tait_pressure,
+    two_branch_stress, ConstitutiveModel, MaterialParams,
 };
 use soil_sph_kernel::Kernel;
 
@@ -164,6 +165,12 @@ impl Default for SphDiluteGuard {
 #[inline]
 pub fn density_floor(mat: &MaterialParams, guard: &SphDiluteGuard) -> f64 {
     (guard.rho_min_frac * mat.rho_c).max(f64::MIN_POSITIVE)
+}
+
+/// Strict positivity floor `ρ_min > 0` for any [`ConstitutiveModel`].
+#[inline]
+pub fn model_density_floor(model: &ConstitutiveModel, guard: &SphDiluteGuard) -> f64 {
+    (guard.rho_min_frac * model.ref_density()).max(f64::MIN_POSITIVE)
 }
 
 /// Local hard-sphere granular Knudsen number `Kn = λ(Φ) / h`, where
@@ -327,8 +334,8 @@ pub fn sph_density_velgrad(
         if gradw == [0.0, 0.0, 0.0] {
             continue;
         }
-        let mat = &table.params[atoms.atom_type[i] as usize];
-        let rho_min = density_floor(mat, &guard);
+        let model = table.model(atoms.atom_type[i] as usize);
+        let rho_min = model_density_floor(model, &guard);
         let vol_j = sph.particle_mass[j] / sph.density[j].max(rho_min);
         let mj = sph.particle_mass[j];
         // v_j − v_i
@@ -347,8 +354,12 @@ pub fn sph_density_velgrad(
             }
         }
         // Renormalized effective-density gradient numerator: Σ_j V_j (ρ_eff_j − ρ_eff_i) ∇W
-        let rho_eff_i = sph.density[i].max(mat.rho_c);
-        let rho_eff_j = sph.density[j].max(mat.rho_c);
+        let (rho_eff_i, rho_eff_j) = match model {
+            ConstitutiveModel::Granular(mat) => {
+                (sph.density[i].max(mat.rho_c), sph.density[j].max(mat.rho_c))
+            }
+            ConstitutiveModel::Newtonian(_) => (sph.density[i], sph.density[j]),
+        };
         let drho_eff = rho_eff_j - rho_eff_i;
         for b in 0..3 {
             neumaier_add(&mut gr_sum[b], &mut gr_comp[b], vol_j * drho_eff * gradw[b]);
@@ -359,32 +370,54 @@ pub fn sph_density_velgrad(
         neumaier_add(&mut drho_sum, &mut drho_comp, -mj * dot);
 
         // Marrone et al. (2011) gradient-consistent δ-SPH density diffusion on
-        // connected fluid-fluid pairs (p_i > 0 and p_j > 0):
-        //   ψ_ij = 2(ρ_eff_i − ρ_eff_j) r_ij / (|r_ij|² + 0.01 h²) − (⟨∇ρ_eff⟩^L_i + ⟨∇ρ_eff⟩^L_j)
-        // Vanishes identically for any linear density/pressure field (including
-        // sloped granular heaps) while damping acoustic/checkerboard density noise.
-        if DELTA_SPH > 0.0
-            && sph.is_boundary[i] <= 0.5
-            && sph.is_boundary[j] <= 0.5
-            && sph.pressure[i] > 0.0
-            && sph.pressure[j] > 0.0
-            && sph.grad_rho_valid[i] > 0.5
-            && sph.grad_rho_valid[j] > 0.5
-        {
-            let gi = sph.grad_rho[i];
-            let gj = sph.grad_rho[j];
-            let r2 = dx[0] * dx[0] + dx[1] * dx[1] + dx[2] * dx[2];
-            let inv_r2 = 1.0 / (r2 + 0.01 * h * h);
-            let c_s = mat.sound_speed();
-            let coeff = 2.0 * (rho_eff_i - rho_eff_j) * inv_r2;
-            let psi_dot_gw = (coeff * dx[0] - (gi[0] + gj[0])) * gradw[0]
-                + (coeff * dx[1] - (gi[1] + gj[1])) * gradw[1]
-                + (coeff * dx[2] - (gi[2] + gj[2])) * gradw[2];
-            neumaier_add(
-                &mut drho_sum,
-                &mut drho_comp,
-                DELTA_SPH * h * c_s * vol_j * psi_dot_gw,
-            );
+        // interior fluid-fluid pairs (both particles have det(B) > 0.75).
+        match model {
+            ConstitutiveModel::Granular(mat) => {
+                if DELTA_SPH > 0.0
+                    && sph.is_boundary[i] <= 0.5
+                    && sph.is_boundary[j] <= 0.5
+                    && sph.pressure[i] > 0.0
+                    && sph.pressure[j] > 0.0
+                    && sph.grad_rho_valid[i] > 0.5
+                    && sph.grad_rho_valid[j] > 0.5
+                {
+                    let gi = sph.grad_rho[i];
+                    let gj = sph.grad_rho[j];
+                    let r2 = dx[0] * dx[0] + dx[1] * dx[1] + dx[2] * dx[2];
+                    let inv_r2 = 1.0 / (r2 + 0.01 * h * h);
+                    let c_s = mat.sound_speed();
+                    let coeff = 2.0 * (rho_eff_i - rho_eff_j) * inv_r2;
+                    let psi_dot_gw = (coeff * dx[0] - (gi[0] + gj[0])) * gradw[0]
+                        + (coeff * dx[1] - (gi[1] + gj[1])) * gradw[1]
+                        + (coeff * dx[2] - (gi[2] + gj[2])) * gradw[2];
+                    neumaier_add(
+                        &mut drho_sum,
+                        &mut drho_comp,
+                        DELTA_SPH * h * c_s * vol_j * psi_dot_gw,
+                    );
+                }
+            }
+            ConstitutiveModel::Newtonian(fluid) => {
+                if fluid.delta_sph > 0.0
+                    && sph.is_boundary[i] <= 0.5
+                    && sph.is_boundary[j] <= 0.5
+                    && sph.grad_rho_valid[i] > 0.5
+                    && sph.grad_rho_valid[j] > 0.5
+                {
+                    let diff = marrone_delta_sph_drho_dt(
+                        rho_eff_i,
+                        rho_eff_j,
+                        sph.grad_rho[i],
+                        sph.grad_rho[j],
+                        dx,
+                        gradw,
+                        h,
+                        vol_j,
+                        fluid,
+                    );
+                    neumaier_add(&mut drho_sum, &mut drho_comp, diff);
+                }
+            }
         }
     }
     if let Some(prev) = cur_i {
@@ -418,8 +451,8 @@ pub fn sph_integrate_density(
         if is_rigid_boundary(sph.is_boundary[i]) {
             continue;
         }
-        let mat = &table.params[atoms.atom_type[i] as usize];
-        let rho_min = density_floor(mat, &guard);
+        let model = table.model(atoms.atom_type[i] as usize);
+        let rho_min = model_density_floor(model, &guard);
         let rho_next = sph.density[i] + sph.drho_dt[i] * dt;
         sph.density[i] = if rho_next.is_finite() {
             rho_next.max(rho_min)
@@ -467,7 +500,10 @@ pub fn sph_conduction(
         if ti <= 0.0 && tj <= 0.0 {
             continue;
         }
-        let mat = &table.params[atoms.atom_type[i] as usize];
+        let mat = match table.model(atoms.atom_type[i] as usize) {
+            ConstitutiveModel::Granular(m) => m,
+            ConstitutiveModel::Newtonian(_) => continue,
+        };
         let h = sph.h[i];
         // Continuum conduction is invalid in the dilute ballistic regime.
         if is_dilute_ballistic(sph.density[i], h, mat, &guard)
@@ -520,7 +556,10 @@ pub fn sph_temperature_update(
         if is_rigid_boundary(sph.is_boundary[i]) {
             continue;
         }
-        let mat = &table.params[atoms.atom_type[i] as usize];
+        let mat = match table.model(atoms.atom_type[i] as usize) {
+            ConstitutiveModel::Granular(m) => m,
+            ConstitutiveModel::Newtonian(_) => continue,
+        };
         let rho = sph.density[i];
         if is_dilute_ballistic(rho, sph.h[i], mat, &guard) {
             sph.temperature[i] = 0.0;
@@ -558,15 +597,23 @@ pub fn sph_constitutive_update(
         if is_rigid_boundary(sph.is_boundary[i]) {
             continue;
         }
-        let mat = &table.params[atoms.atom_type[i] as usize];
-        let s_n = sph.dev_stress_elastic[i];
-        let l = sph.velgrad[i];
-        let rho = sph.density[i];
-        let t = sph.temperature[i];
-        let out = two_branch_stress(&s_n, &l, rho, t, dt, mat);
-        sph.pressure[i] = out.pressure; // total: p_contact + p_KT
-        sph.dev_stress[i] = out.dev_total; // total: s_contact + 2η_KT D' (for force)
-        sph.dev_stress_elastic[i] = out.dev_elastic; // persistent s_contact (next s_n)
+        match table.model(atoms.atom_type[i] as usize) {
+            ConstitutiveModel::Granular(mat) => {
+                let s_n = sph.dev_stress_elastic[i];
+                let l = sph.velgrad[i];
+                let rho = sph.density[i];
+                let t = sph.temperature[i];
+                let out = two_branch_stress(&s_n, &l, rho, t, dt, mat);
+                sph.pressure[i] = out.pressure; // total: p_contact + p_KT
+                sph.dev_stress[i] = out.dev_total; // total: s_contact + 2η_KT D' (for force)
+                sph.dev_stress_elastic[i] = out.dev_elastic; // persistent s_contact (next s_n)
+            }
+            ConstitutiveModel::Newtonian(fluid) => {
+                sph.pressure[i] = tait_pressure(sph.density[i], fluid);
+                sph.dev_stress[i] = [0.0; 6];
+                sph.dev_stress_elastic[i] = [0.0; 6];
+            }
+        }
     }
 }
 
@@ -598,6 +645,8 @@ pub fn sph_boundary_extrapolate(
     let mut p_comp = 0.0f64;
     let mut s_sum = [0.0f64; 6];
     let mut s_comp = [0.0f64; 6];
+    let mut v_sum = [0.0f64; 3];
+    let mut v_comp = [0.0f64; 3];
 
     for (i, j) in neighbor.pairs(nlocal) {
         if !is_rigid_boundary(sph.is_boundary[i]) || is_rigid_boundary(sph.is_boundary[j]) {
@@ -610,6 +659,9 @@ pub fn sph_boundary_extrapolate(
                 for k in 0..6 {
                     sph.bnd_s_num[prev][k] += s_sum[k] + s_comp[k];
                 }
+                for d in 0..3 {
+                    sph.bnd_v_num[prev][d] += v_sum[d] + v_comp[d];
+                }
             }
             cur_i = Some(i);
             w_sum = 0.0;
@@ -618,6 +670,8 @@ pub fn sph_boundary_extrapolate(
             p_comp = 0.0;
             s_sum = [0.0; 6];
             s_comp = [0.0; 6];
+            v_sum = [0.0; 3];
+            v_comp = [0.0; 3];
         }
         let dx = [
             atoms.pos[i][0] - atoms.pos[j][0],
@@ -642,6 +696,10 @@ pub fn sph_boundary_extrapolate(
         for k in 0..6 {
             neumaier_add(&mut s_sum[k], &mut s_comp[k], sj[k] * w);
         }
+        let vj = atoms.vel[j];
+        for d in 0..3 {
+            neumaier_add(&mut v_sum[d], &mut v_comp[d], vj[d] * w);
+        }
     }
     if let Some(prev) = cur_i {
         sph.bnd_w_sum[prev] += w_sum + w_comp;
@@ -649,25 +707,57 @@ pub fn sph_boundary_extrapolate(
         for k in 0..6 {
             sph.bnd_s_num[prev][k] += s_sum[k] + s_comp[k];
         }
+        for d in 0..3 {
+            sph.bnd_v_num[prev][d] += v_sum[d] + v_comp[d];
+        }
     }
 
     for i in 0..nlocal {
         if !is_rigid_boundary(sph.is_boundary[i]) {
             continue;
         }
-        let mat = &table.params[atoms.atom_type[i] as usize];
         let w_sum = sph.bnd_w_sum[i];
-        if w_sum > 0.0 {
-            let p_w = (sph.bnd_p_num[i] / w_sum).max(0.0);
-            let rho_w = mat.rho_c * (1.0 + p_w / mat.k_bulk);
-            sph.density[i] = rho_w;
-            sph.pressure[i] = p_w;
-            let inv_w = 1.0 / w_sum;
-            sph.dev_stress[i] = std::array::from_fn(|k| sph.bnd_s_num[i][k] * inv_w);
-        } else {
-            sph.density[i] = mat.rho_c;
-            sph.pressure[i] = 0.0;
-            sph.dev_stress[i] = [0.0; 6];
+        match table.model(atoms.atom_type[i] as usize) {
+            ConstitutiveModel::Granular(mat) => {
+                if w_sum > 0.0 {
+                    let p_w = (sph.bnd_p_num[i] / w_sum).max(0.0);
+                    let rho_w = mat.rho_c * (1.0 + p_w / mat.k_bulk);
+                    sph.density[i] = rho_w;
+                    sph.pressure[i] = p_w;
+                    let inv_w = 1.0 / w_sum;
+                    sph.dev_stress[i] = std::array::from_fn(|k| sph.bnd_s_num[i][k] * inv_w);
+                } else {
+                    sph.density[i] = mat.rho_c;
+                    sph.pressure[i] = 0.0;
+                    sph.dev_stress[i] = [0.0; 6];
+                }
+                sph.bnd_visc_vel[i] = sph.boundary_vel[i];
+            }
+            ConstitutiveModel::Newtonian(fluid) => {
+                if w_sum > 0.0 {
+                    let inv_w = 1.0 / w_sum;
+                    let p_raw = sph.bnd_p_num[i] * inv_w;
+                    let p_w = if fluid.clamp_negative_pressure {
+                        p_raw.max(0.0)
+                    } else {
+                        p_raw
+                    };
+                    sph.pressure[i] = p_w;
+                    sph.density[i] = tait_density_from_pressure(p_w, fluid);
+                    sph.dev_stress[i] = [0.0; 6];
+                    // Adami et al. (2012) Eq. (22) no-slip dummy velocity:
+                    // ṽ_w = 2 v_w − ⟨v_f⟩.
+                    let bw = sph.boundary_vel[i];
+                    for d in 0..3 {
+                        sph.bnd_visc_vel[i][d] = 2.0 * bw[d] - sph.bnd_v_num[i][d] * inv_w;
+                    }
+                } else {
+                    sph.density[i] = fluid.rho_0;
+                    sph.pressure[i] = tait_pressure(fluid.rho_0, fluid);
+                    sph.dev_stress[i] = [0.0; 6];
+                    sph.bnd_visc_vel[i] = sph.boundary_vel[i];
+                }
+            }
         }
         sph.dev_stress_elastic[i] = [0.0; 6];
     }
@@ -729,89 +819,114 @@ pub fn sph_momentum(
         let sig_j = sigma(&sph, j);
         let mut term: [f64; 6] = std::array::from_fn(|k| sig_i[k] / rhoi2 + sig_j[k] / rhoj2);
 
-        // Monaghan artificial viscosity Π_ij: active only for approaching pairs
-        // (v_ij·r_ij < 0). Adds an isotropic dissipative pressure (−Π onto the
-        // stress-tensor diagonal, since σ = −p I + s here uses compression-positive p).
-        let vij = [
-            atoms.vel[i][0] - atoms.vel[j][0],
-            atoms.vel[i][1] - atoms.vel[j][1],
-            atoms.vel[i][2] - atoms.vel[j][2],
-        ];
-        let i_static_bnd = is_static_boundary(sph.is_boundary[i]);
-        let j_static_bnd = is_static_boundary(sph.is_boundary[j]);
-        let vdotr = vij[0] * dx[0] + vij[1] * dx[1] + vij[2] * dx[2];
-        if vdotr < 0.0 {
-            let r2 = dx[0] * dx[0] + dx[1] * dx[1] + dx[2] * dx[2];
-            let mu = h * vdotr / (r2 + 0.01 * h * h);
-            // Use the owner's material sound speed. `i` is always local; base
-            // `atom_type` is NOT forward-communicated, so `atom_type[j]` is invalid
-            // for ghost `j`. Single-material v0 → c_i == c_j anyway.
-            let c_bar = table.params[atoms.atom_type[i] as usize].sound_speed();
-            let rho_bar = 0.5 * (rho_i + rho_j);
-            let pi_ij = (-AV_ALPHA * c_bar * mu + AV_BETA * mu * mu) / rho_bar;
-            // a_i += Σ_j m_j (−Π_ij I)·∇W  ⇒  subtract Π_ij from the diagonal.
-            term[0] -= pi_ij;
-            term[1] -= pi_ij;
-            term[2] -= pi_ij;
-        }
-
-        let tg = sym3_mat_vec(&term, &gradw);
-        for d in 0..3 {
-            neumaier_add(&mut f_sum[d], &mut f_comp[d], mi * mj * tg[d]);
-        }
-
-        // Static fluid-boundary contact: short-range non-penetration repulsion
-        // (for r < 0.769 h ≈ Δ) plus Coulomb basal friction
-        // F_t = -μ_s F_n v_t/(|v_t|+v_reg) on the total normal wall load (SPH
-        // pressure + repulsion). Symmetric across fluid/static-wall pairs
-        // (Newton's third law) and active even when thin free-surface fronts
-        // dilate below ρ_c. Driven/moving rigid boundaries (`is_boundary == 2.0`)
-        // interact through Adami extrapolated pressure/stress + Monaghan AV
-        // without the stiff static-floor spring spike.
+        let model = table.model(atoms.atom_type[i] as usize);
         let i_fluid = !is_rigid_boundary(sph.is_boundary[i]);
         let j_fluid = !is_rigid_boundary(sph.is_boundary[j]);
-        if (i_static_bnd && j_fluid) || (j_static_bnd && i_fluid) {
-            let i_bnd = i_static_bnd;
-            let r2 = dx[0] * dx[0] + dx[1] * dx[1] + dx[2] * dx[2];
-            if r2 > 0.0 {
-                let r = r2.sqrt();
-                let inv_r = 1.0 / r;
-                let nx = dx[0] * inv_r;
-                let ny = dx[1] * inv_r;
-                let nz = dx[2] * inv_r;
-                let mat = &table.params[atoms.atom_type[i] as usize];
-                let c_s = mat.sound_speed();
-                let r0 = 0.769 * h;
-                let f_n_rep = if r < r0 {
-                    let m_fluid = if i_bnd { mj } else { mi };
-                    let f = m_fluid * 0.1 * (c_s * c_s / h) * (1.0 - r / r0);
-                    neumaier_add(&mut f_sum[0], &mut f_comp[0], f * nx);
-                    neumaier_add(&mut f_sum[1], &mut f_comp[1], f * ny);
-                    neumaier_add(&mut f_sum[2], &mut f_comp[2], f * nz);
-                    f
-                } else {
-                    0.0
-                };
 
-                let rho_fluid = if i_bnd { rho_j } else { rho_i };
-                if rho_fluid < mat.rho_c {
-                    let fn_sph = mi * mj * (tg[0] * nx + tg[1] * ny + tg[2] * nz);
-                    let fn_wall = (fn_sph + f_n_rep).max(0.0);
-                    if fn_wall > 0.0 {
-                        let vn = vij[0] * nx + vij[1] * ny + vij[2] * nz;
-                        let vtx = vij[0] - vn * nx;
-                        let vty = vij[1] - vn * ny;
-                        let vtz = vij[2] - vn * nz;
-                        let vt_mag = (vtx * vtx + vty * vty + vtz * vtz).sqrt();
-                        if vt_mag > 0.0 {
-                            let v_reg = 1.0e-3 * c_s;
-                            // Pairwise normal sum over multiple boundary layers and
-                            // oblique angles overestimates net wall normal load;
-                            // scale by 0.15 so net basal deceleration matches μ_s g.
-                            let ft_scale = 0.15 * mat.mu_s * fn_wall / (vt_mag + v_reg);
-                            neumaier_add(&mut f_sum[0], &mut f_comp[0], -ft_scale * vtx);
-                            neumaier_add(&mut f_sum[1], &mut f_comp[1], -ft_scale * vty);
-                            neumaier_add(&mut f_sum[2], &mut f_comp[2], -ft_scale * vtz);
+        match model {
+            ConstitutiveModel::Granular(mat) => {
+                // Monaghan artificial viscosity Π_ij: active only for approaching pairs
+                // (v_ij·r_ij < 0). Adds an isotropic dissipative pressure (−Π onto the
+                // stress-tensor diagonal, since σ = −p I + s here uses compression-positive p).
+                let vij = [
+                    atoms.vel[i][0] - atoms.vel[j][0],
+                    atoms.vel[i][1] - atoms.vel[j][1],
+                    atoms.vel[i][2] - atoms.vel[j][2],
+                ];
+                let i_static_bnd = is_static_boundary(sph.is_boundary[i]);
+                let j_static_bnd = is_static_boundary(sph.is_boundary[j]);
+                let vdotr = vij[0] * dx[0] + vij[1] * dx[1] + vij[2] * dx[2];
+                if vdotr < 0.0 {
+                    let r2 = dx[0] * dx[0] + dx[1] * dx[1] + dx[2] * dx[2];
+                    let mu = h * vdotr / (r2 + 0.01 * h * h);
+                    let c_bar = mat.sound_speed();
+                    let rho_bar = 0.5 * (rho_i + rho_j);
+                    let pi_ij = (-AV_ALPHA * c_bar * mu + AV_BETA * mu * mu) / rho_bar;
+                    term[0] -= pi_ij;
+                    term[1] -= pi_ij;
+                    term[2] -= pi_ij;
+                }
+
+                let tg = sym3_mat_vec(&term, &gradw);
+                for d in 0..3 {
+                    neumaier_add(&mut f_sum[d], &mut f_comp[d], mi * mj * tg[d]);
+                }
+
+                // Static fluid-boundary contact: short-range non-penetration repulsion
+                // (for r < 0.769 h ≈ Δ) plus Coulomb basal friction.
+                if (i_static_bnd && j_fluid) || (j_static_bnd && i_fluid) {
+                    let i_bnd = i_static_bnd;
+                    let r2 = dx[0] * dx[0] + dx[1] * dx[1] + dx[2] * dx[2];
+                    if r2 > 0.0 {
+                        let r = r2.sqrt();
+                        let inv_r = 1.0 / r;
+                        let nx = dx[0] * inv_r;
+                        let ny = dx[1] * inv_r;
+                        let nz = dx[2] * inv_r;
+                        let c_s = mat.sound_speed();
+                        let r0 = 0.769 * h;
+                        let f_n_rep = if r < r0 {
+                            let m_fluid = if i_bnd { mj } else { mi };
+                            let f = m_fluid * 0.1 * (c_s * c_s / h) * (1.0 - r / r0);
+                            neumaier_add(&mut f_sum[0], &mut f_comp[0], f * nx);
+                            neumaier_add(&mut f_sum[1], &mut f_comp[1], f * ny);
+                            neumaier_add(&mut f_sum[2], &mut f_comp[2], f * nz);
+                            f
+                        } else {
+                            0.0
+                        };
+
+                        let rho_fluid = if i_bnd { rho_j } else { rho_i };
+                        if rho_fluid < mat.rho_c {
+                            let fn_sph = mi * mj * (tg[0] * nx + tg[1] * ny + tg[2] * nz);
+                            let fn_wall = (fn_sph + f_n_rep).max(0.0);
+                            if fn_wall > 0.0 {
+                                let vn = vij[0] * nx + vij[1] * ny + vij[2] * nz;
+                                let vtx = vij[0] - vn * nx;
+                                let vty = vij[1] - vn * ny;
+                                let vtz = vij[2] - vn * nz;
+                                let vt_mag = (vtx * vtx + vty * vty + vtz * vtz).sqrt();
+                                if vt_mag > 0.0 {
+                                    let v_reg = 1.0e-3 * c_s;
+                                    let ft_scale = 0.15 * mat.mu_s * fn_wall / (vt_mag + v_reg);
+                                    neumaier_add(&mut f_sum[0], &mut f_comp[0], -ft_scale * vtx);
+                                    neumaier_add(&mut f_sum[1], &mut f_comp[1], -ft_scale * vty);
+                                    neumaier_add(&mut f_sum[2], &mut f_comp[2], -ft_scale * vtz);
+                                }
+                            }
+                        }
+                    }
+                }
+            }
+            ConstitutiveModel::Newtonian(fluid) => {
+                // Symmetric pressure-gradient force:
+                // F_ij^p = −m_i m_j (p_i/ρ_i² + p_j/ρ_j²) ∇W_ij (via σ = −p I).
+                let tg = sym3_mat_vec(&term, &gradw);
+                for d in 0..3 {
+                    neumaier_add(&mut f_sum[d], &mut f_comp[d], mi * mj * tg[d]);
+                }
+
+                // Morris, Fox & Zhu (1997) laminar viscous force.
+                if fluid.mu > 0.0 {
+                    let apply_visc = (i_fluid && j_fluid)
+                        || (fluid.no_slip_walls && (i_fluid != j_fluid));
+                    if apply_visc {
+                        let vi = if i_fluid {
+                            atoms.vel[i]
+                        } else {
+                            sph.bnd_visc_vel[i]
+                        };
+                        let vj = if j_fluid {
+                            atoms.vel[j]
+                        } else {
+                            sph.bnd_visc_vel[j]
+                        };
+                        let vij = [vi[0] - vj[0], vi[1] - vj[1], vi[2] - vj[2]];
+                        let fv = morris_viscous_force(
+                            mi, mj, rho_i, rho_j, fluid.mu, fluid.mu, dx, vij, gradw, h,
+                        );
+                        for d in 0..3 {
+                            neumaier_add(&mut f_sum[d], &mut f_comp[d], fv[d]);
                         }
                     }
                 }

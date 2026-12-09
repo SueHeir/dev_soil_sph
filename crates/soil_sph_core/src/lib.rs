@@ -100,19 +100,21 @@ pub mod prelude {
 
     // dev_soil_sph types
     pub use soil_sph_atom::{
-        SphAtom, SphAtomInsertPlugin, SphAtomPlugin, SphConfig, SphInsertConfig, SphMaterialConfig,
-        SphMaterialTable,
+        SphAtom, SphAtomInsertPlugin, SphAtomPlugin, SphConfig, SphFluidConfig, SphInsertConfig,
+        SphMaterialConfig, SphMaterialTable,
     };
     pub use soil_sph_constitutive::{
         kt_conductivity, kt_cooling_rate, kt_pressure, kt_production_rate, kt_shear_viscosity,
-        pair_correlation, pressure, two_branch_stress, update_stress, MaterialParams, StressOut,
-        TwoBranchStress,
+        marrone_delta_sph_drho_dt, morris_viscous_force, pair_correlation, pressure,
+        tait_density_from_pressure, tait_dp_drho, tait_hydrostatic_density, tait_pressure,
+        two_branch_stress, update_stress, ConstitutiveModel, MaterialParams, NewtonianFluidParams,
+        StressOut, TwoBranchStress,
     };
     pub use soil_sph_kernel::Kernel;
     pub use soil_sph_physics::{
-        density_floor, granular_knudsen, is_dilute_ballistic, SphDiluteGuard, SphGravity,
-        SphGravityPlugin, SphPhysicsPlugin, SphPlateForce, SphRigidBodies, SphRigidBody,
-        SphRigidBodyPlugin,
+        density_floor, granular_knudsen, is_dilute_ballistic, model_density_floor, SphDiluteGuard,
+        SphGravity, SphGravityPlugin, SphPhysicsPlugin, SphPlateForce, SphRigidBodies,
+        SphRigidBody, SphRigidBodyPlugin,
     };
 
     // Derive macros (multi-stage runs, etc.)
@@ -504,5 +506,544 @@ dt = 1.5e-5
             "fluid mass drift"
         );
         assert!((body.mass - stats.body_mass0).abs() < 1e-14);
+    }
+
+    #[test]
+    fn newtonian_hydrostatic_column_matches_analytical_tait_profile() {
+        let cfg = r#"
+[comm]
+processors_x = 1
+processors_y = 1
+processors_z = 1
+
+[domain]
+x_low = 0.0
+x_high = 0.04
+y_low = 0.0
+y_high = 0.04
+z_low = -0.04
+z_high = 0.14
+boundary_x = "periodic"
+boundary_y = "periodic"
+boundary_z = "fixed"
+
+[neighbor]
+newton = false
+skin_fraction = 1.2
+bin_size = 0.032
+
+[gravity]
+gx = 0.0
+gy = 0.0
+gz = -9.81
+
+[sph]
+[[sph.fluids]]
+name = "water"
+rho_0 = 1000.0
+c_0 = 20.0
+gamma = 7.0
+mu = 1.002e-3
+delta_sph = 0.1
+
+[[sph.insert]]
+material = "water"
+region_min = [0.0, 0.0, -0.03]
+region_max = [0.04, 0.04, 0.0]
+spacing = 0.01
+frozen = true
+
+[[sph.insert]]
+material = "water"
+region_min = [0.0, 0.0, 0.0]
+region_max = [0.04, 0.04, 0.10]
+spacing = 0.01
+hydrostatic_init = true
+
+[[run]]
+name = "hydrostatic"
+steps = 400
+dt = 1.5e-4
+"#;
+
+        let mut app = seeded_app(cfg);
+        app.add_plugins(CorePlugins)
+            .add_plugins(SphDefaultPlugins)
+            .add_plugins(SphGravityPlugin);
+        app.start();
+
+        let atoms = app.get_resource_ref::<Atom>().unwrap();
+        let reg = app.get_resource_ref::<AtomDataRegistry>().unwrap();
+        let sph = reg.expect::<SphAtom>("hydrostatic_check");
+        let n = atoms.nlocal() as usize;
+
+        let z_top = 0.10;
+        let rho0 = 1000.0;
+        let g = 9.81;
+        let mut l2_err2 = 0.0;
+        let mut l2_ref2 = 0.0;
+        let mut max_speed = 0.0f64;
+        let mut max_drho_rel = 0.0f64;
+        let mut n_interior = 0usize;
+
+        for i in 0..n {
+            if sph.is_boundary[i] > 0.5 {
+                continue;
+            }
+            let z = atoms.pos[i][2];
+            let v = atoms.vel[i];
+            let speed = (v[0] * v[0] + v[1] * v[1] + v[2] * v[2]).sqrt();
+            max_speed = max_speed.max(speed);
+            max_drho_rel = max_drho_rel.max((sph.density[i] - rho0).abs() / rho0);
+            assert!(sph.pressure[i].is_finite() && sph.density[i].is_finite());
+
+            // Check interior layers (exclude top free-surface particle layer where
+            // kernel support is truncated).
+            if z < z_top - 0.015 {
+                let p_exact = rho0 * g * (z_top - z);
+                let err = sph.pressure[i] - p_exact;
+                l2_err2 += err * err;
+                l2_ref2 += p_exact * p_exact;
+                n_interior += 1;
+            }
+        }
+        assert!(n_interior > 0);
+        let rel_l2 = (l2_err2 / l2_ref2).sqrt();
+        assert!(
+            rel_l2 < 0.03,
+            "hydrostatic pressure L2 relative error {:.4} exceeded 3%",
+            rel_l2
+        );
+        assert!(
+            max_drho_rel < 0.01,
+            "weak compressibility violated: max |Δρ|/ρ_0 = {:.4}",
+            max_drho_rel
+        );
+        assert!(
+            max_speed < 0.05,
+            "hydrostatic column not quiescent: max speed = {:.4} m/s",
+            max_speed
+        );
+    }
+
+    #[test]
+    fn newtonian_couette_flow_matches_analytical_linear_profile() {
+        // Laminar plane Couette flow: H = 0.01 m, U = 0.01 m/s, ν = 1e-4 m²/s (Re = 1).
+        // Diffusion time τ = H² / (π² ν) ≈ 0.101 s; 1000 steps × 5e-4 s = 0.5 s ≈ 5τ.
+        let cfg = r#"
+[comm]
+processors_x = 1
+processors_y = 1
+processors_z = 1
+
+[domain]
+x_low = 0.0
+x_high = 0.006
+y_low = 0.0
+y_high = 0.004
+z_low = -0.0035
+z_high = 0.0135
+boundary_x = "periodic"
+boundary_y = "periodic"
+boundary_z = "fixed"
+
+[neighbor]
+newton = false
+skin_fraction = 1.2
+bin_size = 0.0032
+
+[sph]
+[[sph.fluids]]
+name = "viscous"
+rho_0 = 1000.0
+c_0 = 0.1
+gamma = 7.0
+mu = 0.1
+delta_sph = 0.1
+p_background = 0.0
+clamp_negative_pressure = false
+no_slip_walls = true
+
+# Bottom stationary wall (3 layers: z in [-0.003, 0.0])
+[[sph.insert]]
+material = "viscous"
+region_min = [0.0, 0.0, -0.00301]
+region_max = [0.006, 0.004, 0.0]
+spacing = 0.001
+frozen = true
+
+# Fluid channel (10 layers: z in [0.0, 0.01])
+[[sph.insert]]
+material = "viscous"
+region_min = [0.0, 0.0, 0.0]
+region_max = [0.006, 0.004, 0.01]
+spacing = 0.001
+
+# Top moving wall (3 layers: z in [0.01, 0.013], U_x = 0.01 m/s)
+[[sph.insert]]
+material = "viscous"
+region_min = [0.0, 0.0, 0.01]
+region_max = [0.006, 0.004, 0.01301]
+spacing = 0.001
+frozen = true
+boundary_velocity = [0.01, 0.0, 0.0]
+
+[[run]]
+name = "couette"
+steps = 1600
+dt = 3.0e-4
+"#;
+
+        let mut app = seeded_app(cfg);
+        app.add_plugins(CorePlugins)
+            .add_plugins(SphDefaultPlugins);
+        app.start();
+
+        let atoms = app.get_resource_ref::<Atom>().unwrap();
+        let reg = app.get_resource_ref::<AtomDataRegistry>().unwrap();
+        let sph = reg.expect::<SphAtom>("couette_check");
+        let n = atoms.nlocal() as usize;
+
+        let h_chan = 0.01;
+        let u_top = 0.01;
+        let mut l2_err2 = 0.0;
+        let mut l2_ref2 = 0.0;
+        let mut max_transverse = 0.0f64;
+
+        for i in 0..n {
+            if sph.is_boundary[i] > 0.5 {
+                continue;
+            }
+            let z = atoms.pos[i][2];
+            let vx = atoms.vel[i][0];
+            let v_exact = u_top * (z / h_chan);
+            let err = vx - v_exact;
+            l2_err2 += err * err;
+            l2_ref2 += v_exact * v_exact;
+            max_transverse = max_transverse
+                .max(atoms.vel[i][1].abs())
+                .max(atoms.vel[i][2].abs());
+        }
+        let rel_l2 = (l2_err2 / l2_ref2).sqrt();
+        assert!(
+            rel_l2 < 0.02,
+            "Couette velocity L2 relative error {:.4} exceeded 2%",
+            rel_l2
+        );
+        assert!(
+            max_transverse < 5.0e-3 * u_top,
+            "Couette transverse velocity {:.3e} exceeded 5e-3 U",
+            max_transverse
+        );
+    }
+
+    #[test]
+    fn newtonian_poiseuille_flow_matches_analytical_parabolic_profile() {
+        // Laminar plane Poiseuille flow: H = 0.01 m, ν = 1e-4 m²/s, F_x = 0.08 m/s².
+        // Exact v_x(z) = (F_x / 2ν) z (H − z), v_max = F_x H² / (8 ν) = 0.01 m/s (Re = 1).
+        let cfg = r#"
+[comm]
+processors_x = 1
+processors_y = 1
+processors_z = 1
+
+[domain]
+x_low = 0.0
+x_high = 0.006
+y_low = 0.0
+y_high = 0.004
+z_low = -0.0035
+z_high = 0.0135
+boundary_x = "periodic"
+boundary_y = "periodic"
+boundary_z = "fixed"
+
+[neighbor]
+newton = false
+skin_fraction = 1.2
+bin_size = 0.0032
+
+[gravity]
+gx = 0.08
+gy = 0.0
+gz = 0.0
+
+[sph]
+[[sph.fluids]]
+name = "viscous"
+rho_0 = 1000.0
+c_0 = 0.1
+gamma = 7.0
+mu = 0.1
+delta_sph = 0.1
+p_background = 0.0
+clamp_negative_pressure = false
+no_slip_walls = true
+
+# Bottom stationary wall (3 layers)
+[[sph.insert]]
+material = "viscous"
+region_min = [0.0, 0.0, -0.00301]
+region_max = [0.006, 0.004, 0.0]
+spacing = 0.001
+frozen = true
+
+# Fluid channel (10 layers)
+[[sph.insert]]
+material = "viscous"
+region_min = [0.0, 0.0, 0.0]
+region_max = [0.006, 0.004, 0.01]
+spacing = 0.001
+
+# Top stationary wall (3 layers)
+[[sph.insert]]
+material = "viscous"
+region_min = [0.0, 0.0, 0.01]
+region_max = [0.006, 0.004, 0.01301]
+spacing = 0.001
+frozen = true
+
+[[run]]
+name = "poiseuille"
+steps = 1800
+dt = 3.0e-4
+"#;
+
+        let mut app = seeded_app(cfg);
+        app.add_plugins(CorePlugins)
+            .add_plugins(SphDefaultPlugins)
+            .add_plugins(SphGravityPlugin);
+        app.start();
+
+        let atoms = app.get_resource_ref::<Atom>().unwrap();
+        let reg = app.get_resource_ref::<AtomDataRegistry>().unwrap();
+        let sph = reg.expect::<SphAtom>("poiseuille_check");
+        let n = atoms.nlocal() as usize;
+
+        let h_chan = 0.01;
+        let nu = 1.0e-4;
+        let fx = 0.08;
+        let v_max_exact = fx * h_chan * h_chan / (8.0 * nu);
+        let mut l2_err2 = 0.0;
+        let mut l2_ref2 = 0.0;
+        let mut v_max_num = 0.0f64;
+
+        for i in 0..n {
+            if sph.is_boundary[i] > 0.5 {
+                continue;
+            }
+            let z = atoms.pos[i][2];
+            let vx = atoms.vel[i][0];
+            v_max_num = v_max_num.max(vx);
+            let v_exact = (fx / (2.0 * nu)) * z * (h_chan - z);
+            let err = vx - v_exact;
+            l2_err2 += err * err;
+            l2_ref2 += v_exact * v_exact;
+        }
+        let rel_l2 = (l2_err2 / l2_ref2).sqrt();
+        assert!(
+            rel_l2 < 0.05,
+            "Poiseuille velocity L2 relative error {:.4} exceeded 5%",
+            rel_l2
+        );
+        let peak_rel_err = (v_max_num - v_max_exact).abs() / v_max_exact;
+        assert!(
+            peak_rel_err < 0.04,
+            "Poiseuille centerline peak error {:.4} (num={:.5}, exact={:.5})",
+            peak_rel_err,
+            v_max_num,
+            v_max_exact
+        );
+    }
+
+    #[test]
+    fn newtonian_2d_dambreak_surge_front_and_invariants() {
+        // Quasi-2D water dam break (periodic y of width 3Δ):
+        // Column L_0 = 0.10 m, H_0 = 0.10 m in tank x in [0.0, 0.40] m.
+        // Run to t* = t * sqrt(g / H_0) ≈ 1.2 (t ≈ 0.121 s).
+        let cfg = r#"
+[comm]
+processors_x = 1
+processors_y = 1
+processors_z = 1
+
+[domain]
+x_low = -0.04
+x_high = 0.44
+y_low = 0.0
+y_high = 0.04
+z_low = -0.04
+z_high = 0.22
+boundary_x = "fixed"
+boundary_y = "periodic"
+boundary_z = "fixed"
+
+[neighbor]
+newton = false
+skin_fraction = 1.2
+bin_size = 0.032
+
+[gravity]
+gx = 0.0
+gy = 0.0
+gz = -9.81
+
+[sph]
+[[sph.fluids]]
+name = "water"
+rho_0 = 1000.0
+c_0 = 20.0
+gamma = 7.0
+mu = 1.002e-3
+delta_sph = 0.1
+
+# Frozen floor (3 layers below z = 0)
+[[sph.insert]]
+material = "water"
+region_min = [-0.03, 0.0, -0.03]
+region_max = [0.43, 0.04, 0.0]
+spacing = 0.01
+frozen = true
+
+# Left wall (3 layers x in [-0.03, 0.0])
+[[sph.insert]]
+material = "water"
+region_min = [-0.03, 0.0, 0.0]
+region_max = [0.0, 0.04, 0.18]
+spacing = 0.01
+frozen = true
+
+# Right wall (3 layers x in [0.40, 0.43])
+[[sph.insert]]
+material = "water"
+region_min = [0.40, 0.0, 0.0]
+region_max = [0.43, 0.04, 0.18]
+spacing = 0.01
+frozen = true
+
+# Water column (L_0 = 0.10 m, H_0 = 0.10 m)
+[[sph.insert]]
+material = "water"
+region_min = [0.0, 0.0, 0.0]
+region_max = [0.10, 0.04, 0.10]
+spacing = 0.01
+hydrostatic_init = true
+
+[[run]]
+name = "dambreak"
+steps = 800
+dt = 1.5e-4
+"#;
+
+        #[derive(Default)]
+        struct DamStats {
+            mass0: f64,
+            any_nonfinite: bool,
+        }
+
+        fn record_mass0(
+            atoms: Res<Atom>,
+            reg: Res<AtomDataRegistry>,
+            mut stats: ResMut<DamStats>,
+        ) {
+            let sph = reg.expect::<SphAtom>("record_mass0");
+            stats.mass0 = (0..atoms.nlocal() as usize)
+                .filter(|&i| sph.is_boundary[i] <= 0.5)
+                .map(|i| sph.particle_mass[i])
+                .sum();
+        }
+
+        fn check_finite(
+            atoms: Res<Atom>,
+            reg: Res<AtomDataRegistry>,
+            mut stats: ResMut<DamStats>,
+        ) {
+            let sph = reg.expect::<SphAtom>("check_finite");
+            for i in 0..atoms.nlocal() as usize {
+                if !sph.density[i].is_finite()
+                    || !sph.pressure[i].is_finite()
+                    || atoms.pos[i].iter().any(|x| !x.is_finite())
+                    || atoms.vel[i].iter().any(|v| !v.is_finite())
+                {
+                    stats.any_nonfinite = true;
+                }
+            }
+        }
+
+        let mut app = seeded_app(cfg);
+        app.add_plugins(CorePlugins)
+            .add_plugins(SphDefaultPlugins)
+            .add_plugins(SphGravityPlugin);
+        app.add_resource(DamStats::default());
+        app.add_setup_system(record_mass0, ScheduleSetupSet::PostSetup);
+        app.add_update_system(check_finite, ParticleSimScheduleSet::PostFinalIntegration);
+        app.start();
+
+        let stats = app.get_resource_ref::<DamStats>().unwrap();
+        let atoms = app.get_resource_ref::<Atom>().unwrap();
+        let reg = app.get_resource_ref::<AtomDataRegistry>().unwrap();
+        let sph = reg.expect::<SphAtom>("dambreak_check");
+        let n = atoms.nlocal() as usize;
+
+        assert!(!stats.any_nonfinite, "non-finite state during 2-D dam break");
+
+        let l0 = 0.10;
+        let h0 = 0.10;
+        let mut x_front = 0.0f64;
+        let mut z_max = 0.0f64;
+        let mut z_min = f64::INFINITY;
+        let mut x_min = f64::INFINITY;
+        let mut rho_min = f64::INFINITY;
+        let mut rho_max = 0.0f64;
+        let mut mass_end = 0.0;
+
+        for i in 0..n {
+            if sph.is_boundary[i] > 0.5 {
+                continue;
+            }
+            let p = atoms.pos[i];
+            x_front = x_front.max(p[0]);
+            x_min = x_min.min(p[0]);
+            z_max = z_max.max(p[2]);
+            z_min = z_min.min(p[2]);
+            rho_min = rho_min.min(sph.density[i]);
+            rho_max = rho_max.max(sph.density[i]);
+            mass_end += sph.particle_mass[i];
+        }
+
+        let x_star = x_front / l0;
+        let h_star = z_max / h0;
+        // At t* = 0.12 * sqrt(9.81 / 0.10) ≈ 1.188, Martin & Moyce (1952) / Ritter
+        // dam-break surge front X* is ~2.0–2.8 (well above initial 1.0).
+        assert!(
+            (1.7..=3.3).contains(&x_star),
+            "2-D dam-break surge front X* = {:.3} outside physical band [1.7, 3.3]",
+            x_star
+        );
+        assert!(
+            h_star < 0.96,
+            "2-D dam-break column height H* = {:.3} did not slump",
+            h_star
+        );
+        assert!(
+            z_min > -0.006 && x_min > -0.006,
+            "fluid penetrated tank boundary: x_min={:.4}, z_min={:.4}",
+            x_min,
+            z_min
+        );
+        assert!(
+            (rho_max - 1000.0) / 1000.0 < 0.02,
+            "bulk weak compressibility drifted: rho_max = {:.2}",
+            rho_max
+        );
+        assert!(
+            rho_min > 850.0,
+            "free-surface density dilated excessively: rho_min = {:.2}",
+            rho_min
+        );
+        assert!(
+            (mass_end - stats.mass0).abs() / stats.mass0 < 1e-14,
+            "fluid mass drift"
+        );
     }
 }
