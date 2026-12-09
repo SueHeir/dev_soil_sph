@@ -117,3 +117,7 @@ codegen-units = 1
 [[example]]
 name = "free_surface_profile"
 path = "examples/free_surface_profile/main.rs"
+
+[[example]]
+name = "bench_dualsphysics_floating_box"
+path = "examples/bench_dualsphysics_floating_box/main.rs"
