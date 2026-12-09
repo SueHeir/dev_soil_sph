@@ -85,7 +85,7 @@ rigorous sagitta bound; the normal error is first order (×2). Regenerate with
 
 Every metric must also match the 1-rank run to `1e-9` relative. Results:
 [`plots/sdf_wall_mpi_invariance.csv`](plots/sdf_wall_mpi_invariance.csv) and
-[`../VERIFICATION.md`](../VERIFICATION.md) §4.
+[`../VERIFICATION.md`](../VERIFICATION.md) §5.
 
 ## Honest weaknesses
 
