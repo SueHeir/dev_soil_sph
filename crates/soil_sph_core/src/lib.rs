@@ -1093,11 +1093,11 @@ bin_size = 0.0032
 [[sph.fluids]]
 name = "viscous"
 rho_0 = 1000.0
-c_0 = 0.7
+c_0 = 0.5
 gamma = 7.0
 mu = 0.1
 delta_sph = 0.1
-p_background = 50.0
+p_background = 0.0
 clamp_negative_pressure = false
 no_slip_walls = true
 
@@ -1123,6 +1123,7 @@ material = "viscous"
 region_min = [-0.004, 0.0, 0.0]
 region_max = [0.034, 0.001, 0.01]
 spacing = 0.001
+velocity = [0.01, 0.0, 0.0]
 
 [[open_boundary.zones]]
 name = "inlet"
@@ -1140,7 +1141,7 @@ profile_axis = 2
 axis_min = 0.0
 axis_max = 0.01
 pressure_mode = "extrapolated"
-pressure = 50.0
+pressure = 0.0
 
 [[open_boundary.zones]]
 name = "outlet"
@@ -1154,13 +1155,14 @@ aperture_min = [-1e9, -1e9, 0.0]
 aperture_max = [1e9, 1e9, 0.01]
 velocity_mode = "extrapolated"
 velocity = [0.01, 0.0, 0.0]
+velocity_zero_gradient = true
 pressure_mode = "constant"
-pressure = 50.0
+pressure = 0.0
 
 [[run]]
 name = "open_poiseuille"
-steps = 1500
-dt = 3.0e-4
+steps = 2000
+dt = 2.5e-4
 "#;
 
         let mut app = seeded_app(cfg);

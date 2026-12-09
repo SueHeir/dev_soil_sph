@@ -991,9 +991,8 @@ pub fn sph_open_boundary_interpolate(
         let support = 2.0 * h_max;
         let s_min = -support;
         let s_max = zone.thickness + support;
-        let t_axis = dominant_transverse_axis(zone.normal, zone.aperture_min, zone.aperture_max);
-        let mut t_min = f64::INFINITY;
-        let mut t_max = f64::NEG_INFINITY;
+        let mut axis_min = [f64::INFINITY; 3];
+        let mut axis_max = [f64::NEG_INFINITY; 3];
 
         ob.strip_indices.clear();
         for j in 0..ntotal {
@@ -1014,11 +1013,17 @@ pub fn sph_open_boundary_interpolate(
             {
                 continue;
             }
-            let tj = pj[t_axis];
-            t_min = t_min.min(tj);
-            t_max = t_max.max(tj);
+            for d in 0..3 {
+                axis_min[d] = axis_min[d].min(pj[d]);
+                axis_max[d] = axis_max[d].max(pj[d]);
+            }
             ob.strip_indices.push(j);
         }
+
+        // Pick the transverse axis with the largest actual fluid span for 1-D binning.
+        let t_axis = dominant_transverse_axis(zone.normal, axis_min, axis_max);
+        let t_min = axis_min[t_axis];
+        let t_max = axis_max[t_axis];
 
         // Build 1-D transverse linked-list bins (cell width = 2h) for O(1) lookup.
         let inv_cell = 1.0 / support;
