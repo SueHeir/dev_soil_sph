@@ -292,8 +292,8 @@ fn setup_recorder(
     let n = atoms.nlocal() as usize;
     let mut n_fluid = 0usize;
     let mut n_bnd = 0usize;
-    for i in 0..n {
-        if sph.is_boundary[i] > 0.5 {
+    for &flag in &sph.is_boundary[..n] {
+        if flag > 0.5 {
             n_bnd += 1;
         } else {
             n_fluid += 1;

@@ -13,11 +13,14 @@ from __future__ import annotations
 
 import csv
 import math
-import tomllib
+import sys
 from pathlib import Path
 
 import matplotlib.pyplot as plt
 import numpy as np
+
+sys.path.insert(0, str(Path(__file__).resolve().parents[1]))
+from toml_compat import load_toml  # noqa: E402  (tomllib -> tomli -> subset reader)
 
 
 ROOT = Path(__file__).resolve().parent
@@ -46,8 +49,7 @@ RESOLUTION_CASES = [
 
 
 def column_geometry(config_path: Path) -> tuple[float, float, float]:
-    with config_path.open("rb") as handle:
-        data = tomllib.load(handle)
+    data = load_toml(config_path)
     for insert in data["sph"]["insert"]:
         if insert.get("frozen", False):
             continue

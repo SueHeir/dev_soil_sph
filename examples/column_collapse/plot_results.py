@@ -9,10 +9,19 @@ CSV, and draws the pass/fail bands from Lube/Lajeunesse/LSP Eqs. 3.1-3.2.
 from __future__ import annotations
 
 import csv
-import tomllib
+import sys
 from pathlib import Path
 
-import matplotlib.pyplot as plt
+sys.path.insert(0, str(Path(__file__).resolve().parents[1]))
+from toml_compat import load_toml  # noqa: E402  (tomllib -> tomli -> subset reader)
+
+try:
+    import matplotlib
+
+    matplotlib.use("Agg")
+    import matplotlib.pyplot as plt
+except ModuleNotFoundError:  # e.g. the Mac minis' system python3 3.9
+    plt = None
 
 
 ROOT = Path(__file__).resolve().parent
@@ -29,8 +38,7 @@ CASES = [
 
 
 def column_geometry(config_path: Path) -> tuple[float, float]:
-    with config_path.open("rb") as handle:
-        data = tomllib.load(handle)
+    data = load_toml(config_path)
     for insert in data["sph"]["insert"]:
         if insert.get("frozen", False):
             continue
@@ -123,6 +131,16 @@ def main() -> None:
         writer = csv.DictWriter(handle, fieldnames=list(rows[0]), lineterminator="\n")
         writer.writeheader()
         writer.writerows(rows)
+
+    if plt is None:
+        # The gate verdicts above are complete and written to the CSV; only the
+        # figure needs matplotlib. Say so loudly rather than failing the sweep.
+        print(
+            "WITHHELD-plot: matplotlib is not installed for "
+            f"{sys.executable}; column_collapse_reference_bands.png not regenerated "
+            f"(gate CSV {csv_path.name} was written)."
+        )
+        return
 
     aspects = [float(row["aspect"]) for row in rows]
     fig, axes = plt.subplots(1, 2, figsize=(10.4, 4.0), constrained_layout=True)

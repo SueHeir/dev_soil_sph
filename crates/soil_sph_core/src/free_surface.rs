@@ -872,9 +872,7 @@ mod tests {
     fn contiguous_toe_rejects_detached_stragglers() {
         let g = grid();
         let mut p = vec![0.0; g.nbins];
-        for b in 7..14 {
-            p[b] = 0.02; // deposit over bins 7..=13
-        }
+        p[7..14].fill(0.02); // deposit over bins 7..=13
         p[18] = 0.02; // detached straggler on +x
         let toe = contiguous_toe(&p, g.span, g.dx, 0.01);
         assert!((toe - g.bin_center(13)).abs() < 1e-15);
@@ -886,11 +884,9 @@ mod tests {
         assert!((outermost_toe(&p, g.span, g.dx, 0.01) - g.bin_center(18)).abs() < 1e-15);
         // Left side wins when it is further out.
         p[1] = 0.02;
-        for b in 2..7 {
-            p[b] = 0.02;
-        }
+        p[2..7].fill(0.02);
         assert!((contiguous_toe(&p, g.span, g.dx, 0.01) - g.bin_center(1).abs()).abs() < 1e-15);
-        assert_eq!(contiguous_toe(&vec![0.0; 20], g.span, g.dx, 0.01), 0.0);
+        assert_eq!(contiguous_toe(&[0.0; 20], g.span, g.dx, 0.01), 0.0);
     }
 
     #[test]
