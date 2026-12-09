@@ -36,7 +36,7 @@
 //! | [`soil_sph_kernel`] | Pure 2D/3D Wendland C2 smoothing kernel `W` and analytic gradient `∇W` |
 //! | [`soil_sph_constitutive`] | Pure, substrate-free Dunatunga–Kamrin elasto-viscoplastic μ(I) return map, granular EOS, and Lun/Gidaspow kinetic-theory closure |
 //! | [`soil_sph_physics`] | Two-pass gather SPH pipeline (`PreForce` density/velgrad/conduction/constitutive + mid-step `forward_comm_borders` → `Force` momentum) |
-//! | `soil_sph_core` | Umbrella re-exports, [`CorePlugins`], [`SphDefaultPlugins`], and [`prelude`] |
+//! | `soil_sph_core` | Umbrella re-exports, [`CorePlugins`], [`SphDefaultPlugins`], [`prelude`], and the [`free_surface`] profile / front-kinematics diagnostic plugin |
 //!
 //! `CorePlugins` is a verbatim replica of the generic GRASS+SOIL infrastructure
 //! group (it contains no physics), so `dev_soil_sph` does not depend on DIRT.
@@ -53,6 +53,8 @@ pub use soil_print;
 pub use soil_verlet;
 
 use grass_app::prelude::*;
+
+pub mod free_surface;
 
 /// Core simulation infrastructure (input, communication, domain decomposition,
 /// neighbor lists, groups, run loop, output). Contains no physics.
@@ -97,6 +99,14 @@ impl PluginGroup for SphDefaultPlugins {
 /// The dev_soil_sph prelude — `use soil_sph_core::prelude::*;` for everything a simulation needs.
 pub mod prelude {
     pub use crate::{CorePlugins, SphDefaultPlugins};
+
+    // Free-surface profile / front-kinematics diagnostics
+    pub use crate::free_surface::{
+        accumulate_surface_profile, arrest_time, contiguous_toe, normalized_profile_area,
+        outermost_toe, profile_center_height, profile_csv, profile_max, reduce_surface_sample,
+        FreeSurfaceProfileConfig, FreeSurfaceProfilePlugin, FreeSurfaceProfiler, FrontState,
+        ProfileGrid, SnapshotRequest, SurfaceSample,
+    };
 
     // dev_soil_sph types
     pub use soil_sph_atom::{

@@ -17,6 +17,7 @@ Scientific validation and cross-code comparisons live in
 | Uniform lattice rest state | [`rest_state`](rest_state/README.md) (`examples/rest_state/sweep.py`) | Zero-gravity periodic lattice preserves equilibrium | max speed `< 1e-2 m/s` (target `→ 0`) | `4.735e-15 m/s` | **PASS** |
 | Column collapse MPI invariance | [`column_collapse/mpi_invariance.py`](column_collapse/mpi_invariance.py) | 1/2/4-rank `1x1x1`, `2x1x1`, `4x1x1` invariance on `config_a.toml` (`--features mpi_backend`) | `profile_Linf ≤ 1e-6 m`, metric diffs `≤ 1e-6`, speed/T rel diff `≤ 1e-4` | `0.000e+00` bit-exact across 1, 2, 4 ranks (`runout_n = 2.50`, `height_n = 0.99`) | **PASS** |
 | Constitutive ODE convergence | `cargo test --release -p soil_sph_constitutive` | Dunatunga & Kamrin (2015) App. B single-point return map vs. 4th-order RK4 reference | 1st-order convergence in `Δt`, separation `ρ < ρ_c → σ = 0`, elastic & steady-shear limits | 33/33 workspace unit tests pass | **PASS** |
+| Free-surface profile plugin MPI invariance | [`free_surface_profile/mpi_invariance.py`](free_surface_profile/README.md) | 1/2/4-rank `1x1x1`, `2x1x1`, `4x1x1` invariance of every recorded history row, snapshot profile, final profile and derived toe / `A_n` / arrest time (`--features mpi_backend`) | `t = 0` bit-identical; `t > 0` lengths `≤ 1e-6 m`, speed / KE rel `≤ 1e-4` | 254/254 `t > 0` values bit-identical on 2 and 4 ranks; KE rel `1.1e-15` (`mini-1`) | **PASS** |
 
 ---
 
@@ -88,3 +89,37 @@ compression → extension) and compared against an independent 4th-order
 Runge–Kutta integration of the continuous constitutive ODE, verifying first-order
 convergence in `Δt`, tension-free separation (`ρ < ρ_c → σ = 0`), elastic trial
 preservation below yield, and steady-shear convergence to `μ(I)`.
+
+---
+
+## 4. Free-Surface Profile Plugin MPI Invariance (`free_surface_profile`)
+
+[`free_surface_profile`](free_surface_profile/README.md) attaches
+`soil_sph_core::free_surface::FreeSurfaceProfilePlugin` to a 300-particle
+quasi-2-D slump and dumps every recorded quantity at full `f64` precision.
+[`mpi_invariance.py`](free_surface_profile/mpi_invariance.py) runs it on
+`1x1x1`, `2x1x1` and `4x1x1` and compares against 1 rank: 21 history rows
+(time, contiguous front, front reach, centre and peak height, peak speed,
+kinetic energy), 4 snapshot profiles (initial, two normalized-time and one
+absolute-time request), the final profile, and the derived contiguous toe,
+`A_n` and 95 % arrest time.
+
+Measured on `mini-1` (`aarch64-apple-darwin`, OpenMPI 5.0.11):
+
+| Ranks | History rows | Snapshots | `n_mobile` | `t = 0` bit-identical | `t > 0` values bit-identical | max length diff | KE rel diff | Result |
+|---:|---:|---:|---:|---|---:|---:|---:|---|
+| 1 | 21 | 4 | 300 | yes | 254/254 | `0` | `0` | **PASS** |
+| 2 | 21 | 4 | 300 | yes | 254/254 | `0` | `1.1e-15` | **PASS** |
+| 4 | 21 | 4 | 300 | yes | 254/254 | `0` | `1.1e-15` | **PASS** |
+
+Derived on all three layouts: toe `0.04750 m`, `A_n = 0.7369`, `t_95 = 0.1000 s`.
+The only non-bit-identical quantity is the kinetic energy, a per-rank sum
+whose summation order follows the decomposition; every max-reduced quantity is
+exactly invariant. Pass band: `t = 0` bit-identical (KE rel `≤ 1e-13`),
+`t > 0` lengths `≤ 1e-6 m` and speed / KE rel `≤ 1e-4` (the
+`column_collapse` tolerances).
+
+**Honest weakness:** This is a bookkeeping and reduction check of a
+diagnostic, not a physics check; only `x`-slab decompositions are exercised,
+and the bit-exact `t > 0` result relies on the solver's own decomposition
+invariance (section 2).

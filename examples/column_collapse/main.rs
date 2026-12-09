@@ -179,7 +179,6 @@ fn main() {
             .get_resource_ref::<AtomDataRegistry>()
             .expect("registry");
         let sph = registry.expect::<SphAtom>("collapse post-check");
-        let n = atoms.nlocal() as usize;
 
         let config = app.get_resource_ref::<Config>().expect("Config");
         let (r0, h0, spacing) = column_geometry(&config);
@@ -191,37 +190,28 @@ fn main() {
             .get_resource_ref::<Input>()
             .and_then(|i| i.output_dir.clone());
 
-        let mut profile = vec![0.0f64; nbins];
-        let mut front_reach = 0.0f64; // max |x| of any fluid particle (incl. stragglers)
-        let mut max_speed = 0.0f64;
-        let mut max_t = 0.0f64;
-        let mut n_fluid = 0usize;
-        let half_dx = 0.5 * spacing; // free surface is half a cell above particle centroid
-        for i in 0..n {
-            if sph.is_boundary[i] > 0.5 {
-                continue;
-            }
-            n_fluid += 1;
-            let x = atoms.pos[i][0];
-            front_reach = front_reach.max(x.abs());
-            let b = (((x + span) / DX_BIN) as usize).min(nbins - 1);
-            profile[b] = profile[b].max(atoms.pos[i][2] + half_dx);
-            let v = atoms.vel[i];
-            max_speed = max_speed.max((v[0] * v[0] + v[1] * v[1] + v[2] * v[2]).sqrt());
-            max_t = max_t.max(sph.temperature[i]);
-        }
-
-        let comm = app.get_resource_ref::<CommResource>().expect("CommResource");
+        // Shared free-surface profile probe (soil_sph_core::free_surface): per-bin
+        // max of z + spacing/2 over mobile particles, reduced across ranks.
+        let probe = FreeSurfaceProfileConfig {
+            grid: ProfileGrid::new(span, DX_BIN, nbins),
+            surface_offset: 0.5 * spacing, // free surface is half a cell above particle centroid
+            toe_threshold: spacing.min(H_TOE),
+            time_ref: 1.0,
+            sample_interval_steps: 0,
+            initial_snapshot: None,
+            snapshots: Vec::new(),
+            history_capacity: 0,
+        };
+        let comm = app
+            .get_resource_ref::<CommResource>()
+            .expect("CommResource");
         let is_root = comm.rank() == 0;
-        if comm.size() > 1 {
-            n_fluid = comm.all_reduce_sum_f64(n_fluid as f64).round() as usize;
-            front_reach = -comm.all_reduce_min_f64(-front_reach);
-            max_speed = -comm.all_reduce_min_f64(-max_speed);
-            max_t = -comm.all_reduce_min_f64(-max_t);
-            for h in &mut profile {
-                *h = -comm.all_reduce_min_f64(-*h);
-            }
-        }
+        let mut profile = vec![0.0f64; nbins];
+        let state = FreeSurfaceProfiler::measure_into(&probe, &atoms, &sph, &comm, &mut profile);
+        let front_reach = state.sample.front_reach; // max |x| of any fluid particle (incl. stragglers)
+        let max_speed = state.sample.max_speed;
+        let max_t = state.sample.max_temperature;
+        let n_fluid = state.sample.n_mobile;
 
         *reduced_slot.borrow_mut() = Some(ReducedDeposit {
             is_root,
@@ -263,30 +253,20 @@ fn main() {
         expect_reject: expect_reject_flag,
     } = dep;
 
-    let bin_x = |b: usize| -> f64 { -span + (b as f64 + 0.5) * DX_BIN };
-    let h_max = profile.iter().cloned().fold(0.0, f64::max);
+    let grid = ProfileGrid::new(span, DX_BIN, nbins);
+    let h_max = profile_max(&profile);
     // Robust runout = furthest |x| where the deposit is at least one particle
     // layer thick (capped at H_TOE = 0.005 m so all spacing=0.005 aspect-sweep
     // configs use H_TOE = 0.005 m unchanged while finer resolution configs b/c
     // also measure the 1-layer deposit toe rather than requiring 2 layers).
     let h_toe = spacing.min(H_TOE);
-    let toe = (0..nbins)
-        .filter(|&b| profile[b] >= h_toe)
-        .map(|b| bin_x(b).abs())
-        .fold(0.0, f64::max);
-    let h_at = |frac: f64| -> f64 {
-        let b = (((frac * toe + span) / DX_BIN) as usize).min(nbins - 1);
-        profile[b]
-    };
+    let toe = outermost_toe(&profile, span, DX_BIN, h_toe);
+    let h_at = |frac: f64| -> f64 { profile[grid.bin_of(frac * toe)] };
 
     // Write the profile CSV (x, h) for overlay vs DEM / between resolutions.
     if is_root {
         if let Some(dir) = output_dir {
-            let mut s = String::from("x,h\n");
-            for (b, &h) in profile.iter().enumerate().take(nbins) {
-                s.push_str(&format!("{:.5},{:.5}\n", bin_x(b), h));
-            }
-            let _ = std::fs::write(format!("{dir}/profile.csv"), s);
+            let _ = std::fs::write(format!("{dir}/profile.csv"), profile_csv(&grid, &profile));
             println!("(deposit profile written to {dir}/profile.csv)");
         }
     }
@@ -301,7 +281,7 @@ fn main() {
                 let mut it = line.split(',');
                 if let (Some(xs), Some(hs)) = (it.next(), it.next()) {
                     if let (Ok(x), Ok(h)) = (xs.trim().parse::<f64>(), hs.trim().parse::<f64>()) {
-                        let b = (((x + span) / DX_BIN) as usize).min(nbins - 1);
+                        let b = grid.bin_of(x);
                         refp[b] = refp[b].max(h);
                     }
                 }

@@ -103,3 +103,7 @@ path = "examples/bench_spheric_test2/main.rs"
 opt-level = 3
 lto = "fat"
 codegen-units = 1
+
+[[example]]
+name = "free_surface_profile"
+path = "examples/free_surface_profile/main.rs"
