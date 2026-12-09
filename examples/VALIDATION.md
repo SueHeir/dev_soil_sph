@@ -485,3 +485,47 @@ The still-water box pitches up to ±2° from lattice settling. The energy budget
 energy, so it is approximate. Only one experimental realisation is available, with no uncertainty band,
 and its surge origin is unknown, so surge is compared as a displacement. No code-to-code DualSPHysics run
 was made. Full details are in [`bench_dualsphysics_floating_box/README.md`](bench_dualsphysics_floating_box/README.md).
+
+## Open Inlet/Outlet Buffers (Tafuni et al. 2018) — `bench_open_channel_poiseuille`, `bench_cylinder_re100`
+
+**Capability:** `soil_sph_physics::SphOpenBoundaryPlugin` — DualSPHysics-style
+open boundaries after Tafuni, Domínguez, Vacondio & Crespo (2018), *CMAME*
+**342**:604–624, DOI 10.1016/j.cma.2018.08.004. Inlet/outlet buffer zones
+take velocity and pressure either prescribed or extrapolated from mirrored
+ghost nodes (1st-order MLS), and spawn and remove particles dynamically.
+Runs on the Newtonian WCSPH law (Tait EOS, Marrone δ-SPH, Morris viscosity,
+Adami walls). Spawned tags and counts are globally deterministic.
+
+All numbers below come from `Elizabeths-Mac-Mini-2` (`aarch64-apple-darwin`,
+`rustc 1.100.1`), 2026-12-09, after rebasing on `main` `82407e9`.
+
+| Gate | Evidence tier | Pass band (a priori) | Measured | Verdict |
+|---|---|---|---|---|
+| [`bench_open_channel_poiseuille`](bench_open_channel_poiseuille/README.md), `H/Δ = 10` | Analytical (plane Poiseuille, `g = 0`, pressure-driven only through the open buffers) | velocity rel. L2 `< 5 %`, `dp/dx` within `10 %` of `−8μU/H² = −120 Pa/m`, transverse `< 5 % U_max`, ≥ 30 spawned and removed | L2 `1.82 %`, `dp/dx = −118.44` (`1.30 %`), transverse `3.8e-5`, 64 / 56 | **PASS** |
+| same, `H/Δ = 16` | Analytical | same | L2 `1.93 %`, `dp/dx = −122.20` (`1.83 %`), 156 / 144 | **PASS** |
+| same, negctl (3× μ, compared against the nominal solution) | Must be rejected | band must fail | `dp/dx = −350.07` (`192 %`) → rejected | **PASS** |
+| Poiseuille 1/2/4-rank MPI invariance (`mpi_invariance.py`) | Parallel verification | bit-exact L2, `dp/dx`, KE, spawn/remove counts | all diffs `0.000e+00`, 64 / 56 on every layout | **PASS** |
+| [`bench_cylinder_re100`](bench_cylinder_re100/README.md), `D/Δx = 16`, 4 ranks | Cross-code: Tafuni (2018) Table 1 St `0.177`; Liu (1998) `C_D 1.35`, St `0.165`; Calhoun (2002) `C_D 1.33`, St `0.175` | `C_D ∈ [1.20, 1.65]`, St `∈ [0.145, 0.185]`, `C_L,rms ≥ 0.05`, ≥ 3 cycles | `C_D = 1.668`; mean-crossing St `4.45` (noise); diagnostic FFT peak in `0.05–0.5` at St `0.162` (amplitude 0.089 vs ref 0.24–0.34); 184 320 spawned / 184 378 removed | **FAIL** |
+| `bench_cylinder_re100`, `D/Δx = 24` (`config_d24.toml`, 8 ranks) | Resolution check | same | 3.3 steps/s on a shared Mac → ≈ 4.5 h for 54 000 steps; stopped at step 4 000 | **WITHHELD** |
+
+**Where these tests are weak.**
+
+- The Poiseuille case runs at Re = 1 on a short channel (`L = 4H`, 2 500 to
+  4 000 steps). It does not converge with resolution: L2 goes from 1.82 % to
+  1.93 % between `H/Δ = 10` and `16`. The remaining error is a floor (WCSPH
+  density variation of 2 %, wall and buffer treatment), not discretisation
+  error, so the gate shows the buffers impose the correct pressure drop
+  without showing an order of accuracy. MPI invariance uses only the
+  coarse case, with a 1-D `x` decomposition.
+- The cylinder case is the stronger test of the buffers (184 k particles
+  through, count held to 0.15 %), and its wake meanders visibly. The
+  physics gate fails: the force on the cylinder's boundary particles is
+  dominated by high-frequency (St ≈ 3–5) WCSPH pressure noise, drag is 24 %
+  high, and shedding amplitude is about 3× low. That is consistent with
+  `Re_h = U h/ν ≈ 8` (Tafuni ran ≈ 1.5) and with the 10 D periodic row.
+  The band-limited St = 0.162 was chosen after seeing the data and is not
+  scored.
+- Tafuni (2018) gives no Re = 100 `C_D` in the text (only 2.29 at Re = 20 and
+  1.46 at Re = 200). The Re = 100 drag references (Liu, Calhoun) come from
+  secondary comparison tables (arXiv:2010.01702, arXiv:2206.06495), not the
+  primary papers.

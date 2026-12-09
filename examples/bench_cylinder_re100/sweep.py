@@ -9,6 +9,7 @@ regenerates `plots/cylinder_re100_validation.png`.
 
 from __future__ import annotations
 
+import argparse
 import csv
 import math
 import re
@@ -56,85 +57,125 @@ def parse_metrics(stdout: str) -> dict[str, float]:
     return out
 
 
-def main() -> int:
-    mpirun = shutil.which("mpirun") or shutil.which("mpiexec")
-    cfg = HERE / "config.toml"
+CASES = {
+    # label: (config, out_dir, ranks)
+    "d16": ("config.toml", "out", 4),
+    "d24": ("config_d24.toml", "out_d24", 8),
+}
 
-    if mpirun:
-        print("=== building bench_cylinder_re100 (--release --features mpi_backend) ===", flush=True)
-        subprocess.run(
-            [
-                "cargo",
-                "build",
-                "--release",
-                "--features",
-                "mpi_backend",
-                "--example",
-                "bench_cylinder_re100",
-            ],
-            cwd=ROOT,
-            check=True,
-        )
-        binary = ROOT / "target" / "release" / "examples" / "bench_cylinder_re100"
-        cmd = [mpirun, "-np", "4", str(binary), str(cfg)]
-    else:
-        print("=== building bench_cylinder_re100 (--release, serial) ===", flush=True)
-        subprocess.run(
-            ["cargo", "build", "--release", "--example", "bench_cylinder_re100"],
-            cwd=ROOT,
-            check=True,
-        )
-        binary = ROOT / "target" / "release" / "examples" / "bench_cylinder_re100"
-        # Serial override: patch processors_x = 1 in a temp copy.
-        cfg_serial = HERE / "config_serial.toml"
-        cfg_serial.write_text(
-            re.sub(r"processors_x\s*=\s*\d+", "processors_x = 1", cfg.read_text(encoding="utf-8")),
-            encoding="utf-8",
-        )
-        cmd = [str(binary), str(cfg_serial)]
 
-    # Clear stale rank snapshots before run.
-    if OUT_DIR.exists():
-        for p in OUT_DIR.glob("wake_snapshot_r*.csv"):
-            p.unlink()
-
-    print(f"=== running: {' '.join(cmd)} ===", flush=True)
-    proc = subprocess.run(cmd, cwd=ROOT, capture_output=True, text=True)
-    print(proc.stdout.strip())
-    if proc.stderr.strip():
-        print(proc.stderr.strip(), file=sys.stderr)
-
-    if proc.returncode != 0:
-        print(f"FAIL: bench_cylinder_re100 exited with {proc.returncode}")
-        return 1
-
-    m = parse_metrics(proc.stdout)
-
-    # Load force history and compute FFT cross-check on Strouhal frequency.
+def analyze_history(path: Path, t_avg_start: float) -> dict[str, float]:
+    """Recompute C_D / C_L / St from force_history.csv with the same
+    mean-crossing algorithm the Rust driver uses, plus an FFT cross-check."""
     ts, cds, cls = [], [], []
-    with (OUT_DIR / "force_history.csv").open(newline="", encoding="utf-8") as fh:
+    with path.open(newline="", encoding="utf-8") as fh:
         for row in csv.DictReader(fh):
             ts.append(float(row["t"]))
             cds.append(float(row["cd"]))
             cls.append(float(row["cl"]))
-    ts_a = np.array(ts)
-    cds_a = np.array(cds)
-    cls_a = np.array(cls)
-
-    mask = ts_a >= 35.0
-    t_win = ts_a[mask]
-    cl_win = cls_a[mask] - np.mean(cls_a[mask])
+    ts_a, cds_a, cls_a = np.array(ts), np.array(cds), np.array(cls)
+    mask = ts_a >= t_avg_start
+    t_win, cd_win, cl_win = ts_a[mask], cds_a[mask], cls_a[mask]
+    cl0 = cl_win - np.mean(cl_win)
+    up = np.where((cl0[:-1] <= 0.0) & (cl0[1:] > 0.0))[0]
+    cross = t_win[up] + (-cl0[up] / (cl0[up + 1] - cl0[up])) * (t_win[up + 1] - t_win[up])
+    st = (len(cross) - 1) / (cross[-1] - cross[0]) if len(cross) >= 2 else 0.0
     dt_s = float(np.median(np.diff(t_win)))
-    freqs = np.fft.rfftfreq(len(cl_win), d=dt_s)
-    amp = np.abs(np.fft.rfft(cl_win)) * 2.0 / len(cl_win)
-    # Ignore DC bin.
-    peak_idx = int(np.argmax(amp[1:]) + 1)
-    st_fft = float(freqs[peak_idx])
-    print(f"FFT cross-check: St_fft = {st_fft:.4f} (zero-crossing St = {m['strouhal']:.4f})")
+    freqs = np.fft.rfftfreq(len(cl0), d=dt_s)
+    amp = np.abs(np.fft.rfft(cl0)) * 2.0 / len(cl0)
+    st_fft = float(freqs[int(np.argmax(amp[1:]) + 1)])
+    # DIAGNOSTIC ONLY (not used for the verdict, which keeps the a priori
+    # mean-crossing estimator): strongest C_L FFT peak restricted to the
+    # physically plausible shedding band 0.05 < St < 0.5, and its amplitude.
+    sel = (freqs > 0.05) & (freqs < 0.5)
+    i_b = int(np.argmax(np.where(sel, amp, 0.0)))
+    st_fft_band, amp_fft_band = float(freqs[i_b]), float(amp[i_b])
+    # Peak-to-peak / 2 lift amplitude, comparable to Tafuni (2018) Table 2.
+    cl_amp = 0.5 * (float(np.max(cl_win)) - float(np.min(cl_win)))
+    return {
+        "ts": ts_a, "cds": cds_a, "cls": cls_a,
+        "cd_mean": float(np.mean(cd_win)), "cd_std": float(np.std(cd_win)),
+        "cl_rms": float(np.std(cl_win)), "cl_amp": cl_amp,
+        "strouhal": float(st), "st_fft": st_fft,
+        "st_fft_band": st_fft_band, "amp_fft_band": amp_fft_band, "df_fft": float(freqs[1]),
+        "shedding_cycles": float(max(len(cross) - 1, 0)),
+        "t_end": float(ts_a[-1]),
+    }
+
+
+def run_case(label: str) -> int:
+    cfg_name, _, ranks = CASES[label]
+    cfg = HERE / cfg_name
+    mpirun = shutil.which("mpirun") or shutil.which("mpiexec")
+    feats = ["--features", "mpi_backend"] if mpirun else []
+    subprocess.run(["cargo", "build", "--release", *feats, "--example", "bench_cylinder_re100"],
+                   cwd=ROOT, check=True)
+    binary = ROOT / "target" / "release" / "examples" / "bench_cylinder_re100"
+    if mpirun:
+        cmd = [mpirun, "-np", str(ranks), str(binary), str(cfg)]
+    else:
+        cfg_serial = HERE / f"{cfg.stem}_serial.toml"
+        cfg_serial.write_text(re.sub(r"processors_x\s*=\s*\d+", "processors_x = 1",
+                                     cfg.read_text(encoding="utf-8")), encoding="utf-8")
+        cmd = [str(binary), str(cfg_serial)]
+    print(f"=== running: {' '.join(cmd)} ===", flush=True)
+    return subprocess.run(cmd, cwd=ROOT).returncode
+
+
+def main() -> int:
+    ap = argparse.ArgumentParser(description=__doc__)
+    ap.add_argument("--cases", default="d16,d24", help="comma list of " + ",".join(CASES))
+    ap.add_argument("--analyze-only", action="store_true",
+                    help="skip the simulations; analyze existing out*/force_history.csv")
+    ap.add_argument("--host", default="", help="host label recorded in the results CSV")
+    args = ap.parse_args()
+    labels = [c for c in args.cases.split(",") if c]
+
+    if not args.analyze_only:
+        for lab in labels:
+            rc = run_case(lab)
+            print(f"{lab}: driver exit {rc}")
+
+    t_avg_start = 35.0
+    res: dict[str, dict] = {}
+    for lab in labels:
+        hist = HERE / CASES[lab][1] / "force_history.csv"
+        if not hist.exists():
+            print(f"{lab}: WITHHELD (no {hist.relative_to(ROOT)})")
+            continue
+        res[lab] = analyze_history(hist, t_avg_start)
+    if "d16" not in res:
+        print("FAIL: primary d16 case has no output")
+        return 1
+
+    PLOTS_DIR.mkdir(parents=True, exist_ok=True)
+    rows = []
+    all_ok = True
+    for lab, r in res.items():
+        ok = (CD_BAND[0] <= r["cd_mean"] <= CD_BAND[1]
+              and ST_BAND[0] <= r["strouhal"] <= ST_BAND[1]
+              and r["cl_rms"] >= CL_RMS_MIN and r["shedding_cycles"] >= 3)
+        all_ok &= ok
+        print(f"{lab}: C_D={r['cd_mean']:.4f} (std {r['cd_std']:.4f})  St={r['strouhal']:.4f} "
+              f"(FFT {r['st_fft']:.4f}; diag. band peak {r['st_fft_band']:.4f} amp {r['amp_fft_band']:.4f})  C_L rms={r['cl_rms']:.4f} amp={r['cl_amp']:.4f} "
+              f"cycles={int(r['shedding_cycles'])}  t_end={r['t_end']:.1f}  -> {'PASS' if ok else 'FAIL'}")
+        rows.append([lab, f"{r['t_end']:.3f}", f"{r['cd_mean']:.5f}", f"{r['cd_std']:.5f}",
+                     f"{r['strouhal']:.5f}", f"{r['st_fft']:.5f}", f"{r['st_fft_band']:.5f}", f"{r['amp_fft_band']:.5f}", f"{r['cl_rms']:.5f}",
+                     f"{r['cl_amp']:.5f}", str(int(r["shedding_cycles"])), "PASS" if ok else "FAIL"])
+    with (PLOTS_DIR / "cylinder_re100_results.csv").open("w", newline="", encoding="utf-8") as fh:
+        fh.write(f"# host={args.host or 'unrecorded'}; window t >= {t_avg_start}\n")
+        w = csv.writer(fh)
+        w.writerow(["case", "t_end", "cd_mean", "cd_std", "strouhal", "st_fft", "st_fft_band_diag", "amp_fft_band_diag", "cl_rms",
+                    "cl_amp", "shedding_cycles", "verdict"])
+        w.writerows(rows)
+
+    m = res["d16"]
+    ts_a, cds_a, cls_a, st_fft = m["ts"], m["cds"], m["cls"], m["st_fft"]
+    OUT_DIR_PLOT = HERE / CASES["d16"][1]
 
     # Load wake snapshot across all rank CSVs.
     xs, zs, vxs, vzs = [], [], [], []
-    for snap in sorted(OUT_DIR.glob("wake_snapshot_r*.csv")):
+    for snap in sorted(OUT_DIR_PLOT.glob("wake_snapshot_r*.csv")):
         with snap.open(newline="", encoding="utf-8") as fh:
             for row in csv.DictReader(fh):
                 if float(row["is_boundary"]) < 0.5:
@@ -153,9 +194,12 @@ def main() -> int:
 
     ax1 = fig.add_subplot(gs[0, 0])
     ax1.plot(ts_a, cds_a, color="#1f77b4", lw=1.2, label=f"$C_D(t)$ (mean={m['cd_mean']:.3f})")
+    if "d24" in res:
+        ax1.plot(res["d24"]["ts"], res["d24"]["cds"], color="#8c564b", lw=0.9, alpha=0.8,
+                 label=f"$D/\\Delta x$=24 (mean={res['d24']['cd_mean']:.3f})")
     ax1.axhspan(CD_BAND[0], CD_BAND[1], color="#2ca02c", alpha=0.14, label="Ref band [1.20, 1.65]")
-    ax1.axhline(1.44, color="#d62728", ls="--", lw=1.0, label="Tafuni (2018) ~1.44")
-    ax1.axhline(1.36, color="#ff7f0e", ls=":", lw=1.1, label="Marrone (2013) 1.36")
+    ax1.axhline(1.35, color="#d62728", ls="--", lw=1.0, label="Liu et al. (1998) 1.35")
+    ax1.axhline(1.33, color="#ff7f0e", ls=":", lw=1.1, label="Calhoun (2002) 1.33")
     ax1.axvline(35.0, color="gray", ls="-.", lw=0.8)
     ax1.set_xlabel("Time $t U_\\infty / D$")
     ax1.set_ylabel("Drag coefficient $C_D$")
@@ -169,7 +213,8 @@ def main() -> int:
     ax2.axvline(35.0, color="gray", ls="-.", lw=0.8)
     ax2.set_xlabel("Time $t U_\\infty / D$")
     ax2.set_ylabel("Lift coefficient $C_L$")
-    ax2.set_title(f"Lift Shedding ($St$ = {m['strouhal']:.4f}, FFT = {st_fft:.4f})")
+    ax2.set_title(f"Lift: mean-crossing St = {m['strouhal']:.3f}, FFT peak = {st_fft:.3f}, "
+                  f"0.05-0.5 band peak = {m['st_fft_band']:.3f} (diag.)", fontsize=9)
     ax2.grid(True, alpha=0.3)
     ax2.legend(fontsize=8.0, loc="upper left")
 
@@ -194,12 +239,7 @@ def main() -> int:
     plt.close(fig)
     print(f"Wrote {plot_path}")
 
-    ok = (
-        CD_BAND[0] <= m["cd_mean"] <= CD_BAND[1]
-        and ST_BAND[0] <= m["strouhal"] <= ST_BAND[1]
-        and m["cl_rms"] >= CL_RMS_MIN
-    )
-    return 0 if ok else 1
+    return 0 if all_ok else 1
 
 
 if __name__ == "__main__":

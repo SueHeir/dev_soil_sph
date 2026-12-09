@@ -3,8 +3,8 @@
 //! delta-SPH + Morris laminar viscosity + Adami no-slip cylinder wall).
 //!
 //! Validates time-averaged drag coefficient C_D and von Karman vortex-shedding
-//! Strouhal number St = f_s D / U_inf against Tafuni et al. (2018) CMAME 342:604,
-//! Marrone et al. (2013) JCP 245:456, and Williamson (1989) JFM 206:579.
+//! Strouhal number St = f_s D / U_inf against Tafuni et al. (2018) CMAME 342:604
+//! (Tables 1-2, and the Liu 1998 / Calhoun 2002 / Marrone 2013 values they tabulate).
 //!
 //! Run:
 //!   cargo run --release --example bench_cylinder_re100 -- examples/bench_cylinder_re100/config.toml
@@ -422,10 +422,11 @@ fn main() {
         println!("  shedding_cycles:{}", n_cycles);
         println!("  wall_secs:      {:.2}", wall_s);
 
-        // A priori literature pass bands for 2-D Re=100 cylinder with ~10% blockage:
-        // Tafuni et al. (2018) CMAME 342:604 (C_D ~ 1.44-1.46, St ~ 0.165-0.172),
-        // Marrone et al. (2013) JCP 245:456 (C_D = 1.36, St = 0.168),
-        // Williamson (1989) JFM 206:579 (St = 0.1643).
+        // A priori literature pass bands for 2-D Re=100 cylinder (periodic images 10 D apart):
+        // Tafuni et al. (2018) CMAME 342:604, Table 1: St = 0.177 (their SPH), with
+        // Liu et al. (1998) 0.165, Calhoun (2002) 0.175, Marrone et al. (2013) 0.168,
+        // Vacondio et al. (2013) 0.175. C_D (Tafuni give no Re=100 value in text):
+        // Liu et al. (1998) 1.35, Calhoun (2002) 1.33. See README for provenance.
         let pass = (1.20..=1.65).contains(&cd_mean)
             && (0.145..=0.185).contains(&st)
             && cl_rms >= 0.05

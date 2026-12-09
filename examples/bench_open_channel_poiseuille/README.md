@@ -21,3 +21,25 @@ Poiseuille flow with **zero body force** ($g = 0$):
 python3 examples/bench_open_channel_poiseuille/sweep.py
 python3 examples/bench_open_channel_poiseuille/mpi_invariance.py
 ```
+
+## Results (2026-12-09, `Elizabeths-Mac-Mini-2`, `aarch64-apple-darwin`, `rustc 1.100.1`)
+
+Pass band (a priori, in `main.rs`): velocity rel. L2 `< 5 %`, `|dp/dx − exact|/|exact| < 10 %`,
+max transverse velocity `< 5 % U_max`, and at least 30 particles spawned and 30 removed.
+
+| Case | L2(u_x) | dp/dx [Pa/m] (exact −120) | rel. err | spawned / removed | Verdict |
+|---|---|---|---|---|---|
+| `config.toml` (`H/Δ = 10`) | `1.82 %` | `−118.44` | `1.30 %` | 64 / 56 | **PASS** |
+| `config_fine.toml` (`H/Δ = 16`) | `1.93 %` | `−122.20` | `1.83 %` | 156 / 144 | **PASS** |
+| `config_negctl.toml` (μ × 3) | `2.69 %` | `−350.07` | `192 %` | 40 / 28 | rejected → **PASS** |
+| MPI 1 / 2 / 4 ranks (`x` split) | bit-exact (`0.000e+00` diffs in L2, dp/dx, KE, counts) | | | 64 / 56 each | **PASS** |
+
+Raw numbers: `plots/open_channel_poiseuille_results.csv`,
+`plots/open_channel_poiseuille_mpi_invariance.csv`.
+
+**Weaknesses.** The error does not fall with resolution (1.82 % to 1.93 %). It is
+an O(2 %) floor from weak compressibility (ρ varies by about 2 %) and the
+wall and buffer treatment, so this gate shows the buffers produce the
+correct pressure drop and profile but does not measure a convergence order.
+The case is Re = 1 and short (`L = 4H`). The sweep needs matplotlib; on the
+Macs run it as `uv run --with matplotlib python3 .../sweep.py`.
