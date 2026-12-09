@@ -66,6 +66,8 @@ CASES = {
     # Resubmission cases, declared 2026-12-09 BEFORE either was run:
     "h20": ("config_h20.toml", "out_h20", 8),          # GATE case: D/dx = 16, 20 D height
     "d12h20": ("config_d12_h20.toml", "out_d12_h20", 8),  # 2nd resolution point, D/dx = 12
+    # Added 08:45 UTC, after h20/d12h20 launched but before any of their output was read:
+    "d24h20": ("config_d24_h20.toml", "out_d24_h20", 12),  # 3rd resolution point, reported only
 }
 
 # ---------------------------------------------------------------------------
@@ -88,7 +90,7 @@ CASES = {
 # ---------------------------------------------------------------------------
 LOWPASS_ST = 0.5
 LOWPASS_ORDER = 4
-FILTERED_CASES = {"h20", "d12h20"}
+FILTERED_CASES = {"h20", "d12h20", "d24h20"}
 GATE_CASE = "h20"
 
 
@@ -162,7 +164,7 @@ def run_case(label: str) -> int:
 
 def main() -> int:
     ap = argparse.ArgumentParser(description=__doc__)
-    ap.add_argument("--cases", default="h20,d12h20", help="comma list of " + ",".join(CASES))
+    ap.add_argument("--cases", default="h20,d12h20,d24h20", help="comma list of " + ",".join(CASES))
     ap.add_argument("--analyze-only", action="store_true",
                     help="skip the simulations; analyze existing out*/force_history.csv")
     ap.add_argument("--host", default="", help="host label recorded in the results CSV")
@@ -243,7 +245,7 @@ def main() -> int:
 
     ax1 = fig.add_subplot(gs[0, 0])
     ax1.plot(ts_a, cds_a, color="#1f77b4", lw=1.2, label=f"$C_D(t)$ (mean={m['cd_mean']:.3f})")
-    for lab2, col in (("d24", "#8c564b"), ("d12h20", "#8c564b")):
+    for lab2, col in (("d24", "#8c564b"), ("d12h20", "#8c564b"), ("d24h20", "#e377c2")):
         if lab2 in res and lab2 != primary:
             ax1.plot(res[lab2]["ts"], res[lab2]["cds"], color=col, lw=0.8, alpha=0.6,
                      label=f"{lab2} (mean={res[lab2]['cd_mean']:.3f})")
