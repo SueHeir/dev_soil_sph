@@ -510,9 +510,9 @@ fn measure(
         pe += m * G * p[2];
         rho_min = rho_min.min(sph.density[i]);
         rho_max = rho_max.max(sph.density[i]);
-        for k in 0..2 {
-            if (p[0] - b.gauges_x[k]).abs() <= half_w {
-                cnt[k] += vol0;
+        for (c, gx) in cnt.iter_mut().zip(b.gauges_x.iter()) {
+            if (p[0] - gx).abs() <= half_w {
+                *c += vol0;
             }
         }
     }
