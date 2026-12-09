@@ -37,6 +37,7 @@ SMOKE_SWEEPS: list[Sweep] = [
 # Green MPI verification drivers (require OpenMPI / `--features mpi_backend`).
 MPI_SWEEPS: list[Sweep] = [
     ("examples/column_collapse/mpi_invariance.py", ()),
+    ("examples/free_surface_profile/mpi_invariance.py", ()),
 ]
 
 # All green gates (no-MPI + MPI).
