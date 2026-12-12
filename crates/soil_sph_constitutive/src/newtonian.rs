@@ -167,8 +167,14 @@ pub fn tait_hydrostatic_density(depth: f64, g_mag: f64, params: &NewtonianFluidP
         // Isothermal limit γ → 1: ρ(d) = ρ_0 exp(g d / c_0²)
         params.rho_0 * (g_mag * d / (params.c_0 * params.c_0)).exp()
     } else {
-        let base = (1.0 + gm1 * g_mag * d / (params.c_0 * params.c_0)).max(1.0e-12);
-        params.rho_0 * base.powf(1.0 / gm1)
+        let x = gm1 * g_mag * d / (params.c_0 * params.c_0);
+        // For 1 < γ < 2 the exponent exceeds one and amplifies rounding in 1 + x.
+        if gm1 > 0.0 && gm1 < 1.0 && x > 0.0 {
+            params.rho_0 * (x.ln_1p() / gm1).exp()
+        } else {
+            let base = (1.0 + x).max(1.0e-12);
+            params.rho_0 * base.powf(1.0 / gm1)
+        }
     }
 }
 
@@ -464,5 +470,49 @@ mod tests {
         // Zero for uniform velocity.
         let f_zero = morris_viscous_force(1e-3, 1e-3, 1000.0, 1000.0, 0.01, 0.01, dx, [0.0; 3], gradw_ij, h);
         assert_eq!(f_zero, [0.0; 3]);
+    }
+}
+
+#[cfg(test)]
+mod fleet_regression {
+    use super::{tait_hydrostatic_density, NewtonianFluidParams};
+
+    #[test]
+    fn hydrostatic_density_near_isothermal_preserves_small_increment() {
+        let mut fluid = NewtonianFluidParams::water(20.0);
+        fluid.gamma = 1.0 + 1.0 / 68_719_476_736.0;
+        // 70-digit decimal evaluation of 1000 * (1 + 1/(200 * 2^36))^(2^36).
+        let expected = 1005.012_520_859_400_9;
+        let rho = tait_hydrostatic_density(0.2, 10.0, &fluid);
+        assert!((rho - expected).abs() < 1e-12, "rho={rho}, expected={expected}");
+    }
+
+    #[test]
+    fn hydrostatic_density_gamma_two_is_linear() {
+        let mut fluid = NewtonianFluidParams::water(20.0);
+        fluid.gamma = 2.0;
+        // At gamma = 2 the density increase is rho_0 * g * depth / c_0².
+        let rho = tait_hydrostatic_density(0.2, 10.0, &fluid);
+        assert!((rho - 1005.0).abs() < 1e-12, "rho={rho}, expected=1005");
+    }
+
+    #[test]
+    fn hydrostatic_density_just_outside_isothermal_cutoff_at_one_mm() {
+        let mut fluid = NewtonianFluidParams::water(20.0);
+        fluid.gamma = 1.0 + 1.0e-12;
+        // First f64 above the cutoff: x ≈ 2.45e-17, so 1 + x rounds to 1.
+        // Direct Tait power evaluated at 70 decimal digits with the f64 inputs.
+        let expected = 1000.024_525_300_740_3;
+        let rho = tait_hydrostatic_density(0.001, 9.81, &fluid);
+        assert!((rho - expected).abs() < 1e-12, "rho={rho}, expected={expected}");
+    }
+
+    #[test]
+    fn hydrostatic_density_default_water_matches_sixth_root() {
+        let water = NewtonianFluidParams::water(20.0);
+        // 1000 * (1 + 6 * 9.81 * 0.2 / 400)^(1/6), evaluated at 70 digits.
+        let expected = 1004.845_912_137_932_3;
+        let rho = tait_hydrostatic_density(0.2, 9.81, &water);
+        assert!((rho - expected).abs() < 1e-12, "rho={rho}, expected={expected}");
     }
 }
