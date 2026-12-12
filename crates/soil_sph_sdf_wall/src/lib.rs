@@ -135,6 +135,7 @@ impl SdfWallBody {
 
     /// SDF query at world point `x` and time `t`, or `None` if `x` is provably
     /// farther than the contact range from the body's bounding box.
+    /// `closest_point` lies on the translated surface in the same world frame as `x`.
     #[inline]
     pub fn query(&self, x: [f64; 3], t: f64) -> Option<SdfQuery> {
         let p = [
@@ -146,7 +147,12 @@ impl SdfWallBody {
         if self.bounds.distance_sq_to_point(p) >= r0 * r0 {
             return None;
         }
-        Some(self.sdf.query(p))
+        let mut q = self.sdf.query(p);
+        // Only the point needs the inverse translation; distance and normal are unchanged.
+        for d in 0..3 {
+            q.closest_point[d] += self.velocity[d] * t;
+        }
+        Some(q)
     }
 
     /// Contact acceleration on a particle at `x` with velocity `v` at time `t`,
@@ -407,3 +413,44 @@ impl Plugin for SphSdfWallPlugin {
 
 #[cfg(test)]
 mod tests;
+
+#[cfg(test)]
+mod fleet_regression {
+    use super::{SdfWallBody, Sphere, WallContactLaw};
+
+    fn moving_sphere() -> SdfWallBody {
+        SdfWallBody::new(
+            "ball",
+            Box::new(Sphere::new([0.0; 3], 1.0)),
+            WallContactLaw { stiffness: 1.0, damping: 0.0, cutoff: 0.5 },
+            [2.0, -4.0, 1.0],
+        )
+    }
+
+    #[test]
+    fn translated_sphere_returns_world_surface_point() {
+        // At t = 0.5 the centre is (1, -2, 0.5); the +x pole is one radius away.
+        let q = moving_sphere().query([2.25, -2.0, 0.5], 0.5).unwrap();
+        assert_eq!(q.signed_distance, 0.25);
+        assert_eq!(q.normal, [1.0, 0.0, 0.0]);
+        assert_eq!(q.closest_point, [2.0, -2.0, 0.5]);
+    }
+
+    #[test]
+    fn zero_time_preserves_input_surface_point() {
+        let q = moving_sphere().query([1.25, 0.0, 0.0], 0.0).unwrap();
+        assert_eq!(q.signed_distance, 0.25);
+        assert_eq!(q.normal, [1.0, 0.0, 0.0]);
+        assert_eq!(q.closest_point, [1.0, 0.0, 0.0]);
+    }
+
+    #[test]
+    fn translated_surface_point_is_its_own_closest_point() {
+        // At t = 1 the centre is (2, -4, 1); x is the negative y pole.
+        let x = [2.0, -5.0, 1.0];
+        let q = moving_sphere().query(x, 1.0).unwrap();
+        assert_eq!(q.signed_distance, 0.0);
+        assert_eq!(q.normal, [0.0, -1.0, 0.0]);
+        assert_eq!(q.closest_point, x);
+    }
+}
