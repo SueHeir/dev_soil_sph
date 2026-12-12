@@ -225,9 +225,10 @@ pub fn normalized_profile_area(
     }
     let mut area = 0.0;
     for (b, &h) in profile.iter().enumerate() {
-        let x = -span + (b as f64 + 0.5) * dx_bin;
-        if x.abs() <= toe + 0.5 * dx_bin {
-            area += h * dx_bin;
+        let left = (-span + b as f64 * dx_bin).max(-toe);
+        let right = (-span + (b + 1) as f64 * dx_bin).min(toe);
+        if right > left {
+            area += h * (right - left);
         }
     }
     area / (2.0 * toe * h_max)
@@ -964,5 +965,34 @@ mod tests {
             profile_csv(&ProfileGrid::new(0.01, 0.01, 2), &[0.1, 0.2]),
             "x,h\n-0.00500,0.10000\n0.00500,0.20000\n"
         );
+    }
+}
+
+#[cfg(test)]
+mod fleet_regression {
+    use super::{contiguous_toe, normalized_profile_area};
+
+    #[test]
+    fn bin_center_toe_counts_only_half_of_each_end_bin() {
+        let profile = [1.0, 2.0, 2.0, 1.0];
+        let toe = contiguous_toe(&profile, 2.0, 1.0, 0.5);
+        assert_eq!(toe, 1.5);
+        // The central rectangle has area 4, the two shoulders together 1.
+        assert_eq!(normalized_profile_area(&profile, 2.0, 1.0, toe, 2.0), 5.0 / 6.0);
+    }
+
+    #[test]
+    fn full_width_toe_counts_both_shoulders_in_full() {
+        let profile = [1.0, 2.0, 2.0, 1.0];
+        assert_eq!(normalized_profile_area(&profile, 2.0, 1.0, 2.0, 2.0), 0.75);
+    }
+
+    #[test]
+    fn flat_deposit_at_bin_center_toe_has_unit_area() {
+        let profile = [2.0, 2.0];
+        let toe = contiguous_toe(&profile, 1.0, 1.0, 0.5);
+        assert_eq!(toe, 0.5);
+        // A constant profile fills its bounding rectangle exactly.
+        assert_eq!(normalized_profile_area(&profile, 1.0, 1.0, toe, 2.0), 1.0);
     }
 }
