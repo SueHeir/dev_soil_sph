@@ -122,9 +122,11 @@ pub mod prelude {
     };
     pub use soil_sph_kernel::Kernel;
     pub use soil_sph_physics::{
-        density_floor, granular_knudsen, is_dilute_ballistic, model_density_floor, SphDiluteGuard,
-        SphGravity, SphGravityPlugin, SphPhysicsPlugin, SphPlateForce, SphRigidBodies,
-        SphRigidBody, SphRigidBodyPlugin,
+        density_floor, granular_knudsen, is_dilute_ballistic, is_open_boundary,
+        mls_ghost_node_interpolate, model_density_floor, GhostNodeEstimate, OpenBoundaryKind,
+        OpenBoundaryZone, OpenBoundaryZoneConfig, PressureBc, SphDiluteGuard, SphGravity,
+        SphGravityPlugin, SphOpenBoundaries, SphOpenBoundaryPlugin, SphPhysicsPlugin,
+        SphPlateForce, SphRigidBodies, SphRigidBody, SphRigidBodyPlugin, VelocityBc,
     };
 
     // Derive macros (multi-stage runs, etc.)
@@ -1054,6 +1056,189 @@ dt = 1.5e-4
         assert!(
             (mass_end - stats.mass0).abs() / stats.mass0 < 1e-14,
             "fluid mass drift"
+        );
+    }
+
+    #[test]
+    fn open_channel_poiseuille_tafuni_inlet_outlet_recovers_profile_and_pressure_drop() {
+        // Open-channel laminar Poiseuille flow (Tafuni et al. 2018 §3.1):
+        // H = 0.01 m, L = 0.03 m, ν = 1e-4 m²/s (μ = 0.1 Pa·s, ρ_0 = 1000 kg/m³),
+        // U_max = 0.015 m/s, zero body force (g = 0).
+        // Analytical: u_x(z) = 4 U_max (z/H)(1 - z/H), dp/dx = -8 μ U_max / H² = -120 Pa/m.
+        // Inlet (x in [-0.004, 0]): prescribed parabolic velocity + extrapolated pressure.
+        // Outlet (x in [0.03, 0.034]): extrapolated velocity + constant pressure p_out = 50 Pa.
+        let cfg = r#"
+[comm]
+processors_x = 1
+processors_y = 1
+processors_z = 1
+
+[domain]
+x_low = -0.006
+x_high = 0.036
+y_low = 0.0
+y_high = 0.001
+z_low = -0.0035
+z_high = 0.0135
+boundary_x = "fixed"
+boundary_y = "periodic"
+boundary_z = "fixed"
+
+[neighbor]
+newton = false
+skin_fraction = 1.2
+bin_size = 0.0032
+
+[sph]
+[[sph.fluids]]
+name = "viscous"
+rho_0 = 1000.0
+c_0 = 0.5
+gamma = 7.0
+mu = 0.1
+delta_sph = 0.1
+p_background = 0.0
+clamp_negative_pressure = false
+no_slip_walls = true
+
+# Bottom stationary wall (3 layers spanning inlet + fluid + outlet)
+[[sph.insert]]
+material = "viscous"
+region_min = [-0.004, 0.0, -0.00301]
+region_max = [0.034, 0.001, 0.0]
+spacing = 0.001
+frozen = true
+
+# Top stationary wall (3 layers spanning inlet + fluid + outlet)
+[[sph.insert]]
+material = "viscous"
+region_min = [-0.004, 0.0, 0.01]
+region_max = [0.034, 0.001, 0.01301]
+spacing = 0.001
+frozen = true
+
+# Fluid + inlet buffer + outlet buffer (x in [-0.004, 0.034], z in [0, 0.01])
+[[sph.insert]]
+material = "viscous"
+region_min = [-0.004, 0.0, 0.0]
+region_max = [0.034, 0.001, 0.01]
+spacing = 0.001
+velocity = [0.01, 0.0, 0.0]
+
+[[open_boundary.zones]]
+name = "inlet"
+kind = "inlet"
+material = "viscous"
+plane_origin = [0.0, 0.0, 0.0]
+normal = [1.0, 0.0, 0.0]
+thickness = 0.004
+spacing = 0.001
+aperture_min = [-1e9, -1e9, 0.0]
+aperture_max = [1e9, 1e9, 0.01]
+velocity_mode = "parabolic"
+v_max = 0.015
+profile_axis = 2
+axis_min = 0.0
+axis_max = 0.01
+pressure_mode = "extrapolated"
+pressure = 0.0
+
+[[open_boundary.zones]]
+name = "outlet"
+kind = "outlet"
+material = "viscous"
+plane_origin = [0.03, 0.0, 0.0]
+normal = [-1.0, 0.0, 0.0]
+thickness = 0.004
+spacing = 0.001
+aperture_min = [-1e9, -1e9, 0.0]
+aperture_max = [1e9, 1e9, 0.01]
+velocity_mode = "extrapolated"
+velocity = [0.01, 0.0, 0.0]
+velocity_zero_gradient = true
+pressure_mode = "constant"
+pressure = 0.0
+
+[[run]]
+name = "open_poiseuille"
+steps = 2000
+dt = 2.5e-4
+"#;
+
+        let mut app = seeded_app(cfg);
+        app.add_plugins(CorePlugins)
+            .add_plugins(SphDefaultPlugins)
+            .add_plugins(SphOpenBoundaryPlugin);
+        app.start();
+
+        let atoms = app.get_resource_ref::<Atom>().unwrap();
+        let reg = app.get_resource_ref::<AtomDataRegistry>().unwrap();
+        let sph = reg.expect::<SphAtom>("open_poiseuille_check");
+        let ob = app.get_resource_ref::<SphOpenBoundaries>().unwrap();
+
+        let inlet = ob.get_by_name("inlet").expect("inlet zone");
+        let outlet = ob.get_by_name("outlet").expect("outlet zone");
+        assert!(
+            inlet.total_spawned >= 30,
+            "expected dynamic inlet spawning, got {}",
+            inlet.total_spawned
+        );
+        assert!(
+            outlet.total_removed >= 30,
+            "expected dynamic outlet removal, got {}",
+            outlet.total_removed
+        );
+
+        let h_chan = 0.01;
+        let u_max = 0.015;
+        let dp_dx_exact = -8.0 * 0.1 * u_max / (h_chan * h_chan); // -120 Pa/m
+        let mut l2_err2 = 0.0;
+        let mut l2_ref2 = 0.0;
+        let mut sum_x = 0.0;
+        let mut sum_p = 0.0;
+        let mut sum_xx = 0.0;
+        let mut sum_xp = 0.0;
+        let mut n_mid = 0usize;
+
+        for i in 0..atoms.nlocal() as usize {
+            if sph.is_boundary[i] > 0.5 || is_open_boundary(sph.open_boundary_id[i]) {
+                continue;
+            }
+            let x = atoms.pos[i][0];
+            let z = atoms.pos[i][2];
+            if !(0.005..=0.025).contains(&x) {
+                continue;
+            }
+            let vx = atoms.vel[i][0];
+            let eta = z / h_chan;
+            let v_exact = 4.0 * u_max * eta * (1.0 - eta);
+            let err = vx - v_exact;
+            l2_err2 += err * err;
+            l2_ref2 += v_exact * v_exact;
+
+            sum_x += x;
+            sum_p += sph.pressure[i];
+            sum_xx += x * x;
+            sum_xp += x * sph.pressure[i];
+            n_mid += 1;
+        }
+        assert!(n_mid >= 100, "expected >= 100 interior fluid particles, got {n_mid}");
+        let rel_l2 = (l2_err2 / l2_ref2).sqrt();
+        let n_f = n_mid as f64;
+        let dp_dx_meas = (n_f * sum_xp - sum_x * sum_p) / (n_f * sum_xx - sum_x * sum_x);
+        let dp_dx_rel_err = (dp_dx_meas - dp_dx_exact).abs() / dp_dx_exact.abs();
+
+        assert!(
+            rel_l2 < 0.04,
+            "Open-channel Poiseuille velocity L2 rel error {:.4} exceeded 4%",
+            rel_l2
+        );
+        assert!(
+            dp_dx_rel_err < 0.10,
+            "Open-channel Poiseuille dp/dx = {:.2} Pa/m vs exact {:.2} Pa/m (rel err {:.4} > 10%)",
+            dp_dx_meas,
+            dp_dx_exact,
+            dp_dx_rel_err
         );
     }
 }
