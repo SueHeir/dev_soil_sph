@@ -69,6 +69,14 @@ use soil_sph_constitutive::{
 };
 use soil_sph_kernel::Kernel;
 
+pub mod open_boundary;
+pub use open_boundary::{
+    mls_ghost_node_interpolate, sph_open_boundary_check_rebuild, sph_open_boundary_interpolate,
+    sph_open_boundary_kinematics, sph_open_boundary_manage, sph_open_boundary_setup,
+    GhostNodeEstimate, OpenBoundaryKind, OpenBoundaryZone, OpenBoundaryZoneConfig, PressureBc,
+    SphOpenBoundaries, SphOpenBoundaryPlugin, VelocityBc,
+};
+
 pub mod rigid_body;
 pub use rigid_body::{
     mat3_invert, mat3_mul, mat3_transpose, mat3_vec, quat_conjugate, quat_from_axis_angle,
@@ -128,6 +136,12 @@ fn is_static_boundary(flag: f64) -> bool {
 #[inline]
 fn is_rigid_boundary(flag: f64) -> bool {
     flag > 0.5
+}
+
+/// True for an open-boundary buffer particle (`open_boundary_id > 0.5`).
+#[inline]
+pub fn is_open_boundary(id: f64) -> bool {
+    id > 0.5
 }
 
 // ── Dilute positivity floor & ballistic Knudsen cutoff ───────────────────────
@@ -306,6 +320,9 @@ pub fn sph_density_velgrad(
     };
 
     for (i, j) in neighbor.pairs(nlocal) {
+        if is_open_boundary(sph.open_boundary_id[i]) {
+            continue;
+        }
         if cur_i != Some(i) {
             if let Some(prev) = cur_i {
                 flush(
@@ -376,6 +393,8 @@ pub fn sph_density_velgrad(
                 if DELTA_SPH > 0.0
                     && sph.is_boundary[i] <= 0.5
                     && sph.is_boundary[j] <= 0.5
+                    && !is_open_boundary(sph.open_boundary_id[i])
+                    && !is_open_boundary(sph.open_boundary_id[j])
                     && sph.pressure[i] > 0.0
                     && sph.pressure[j] > 0.0
                     && sph.grad_rho_valid[i] > 0.5
@@ -401,6 +420,8 @@ pub fn sph_density_velgrad(
                 if fluid.delta_sph > 0.0
                     && sph.is_boundary[i] <= 0.5
                     && sph.is_boundary[j] <= 0.5
+                    && !is_open_boundary(sph.open_boundary_id[i])
+                    && !is_open_boundary(sph.open_boundary_id[j])
                     && sph.grad_rho_valid[i] > 0.5
                     && sph.grad_rho_valid[j] > 0.5
                 {
@@ -448,7 +469,7 @@ pub fn sph_integrate_density(
     for i in 0..atoms.nlocal() as usize {
         sph.grad_rho[i] = sph.grad_rho_next[i];
         sph.grad_rho_valid[i] = sph.grad_rho_valid_next[i];
-        if is_rigid_boundary(sph.is_boundary[i]) {
+        if is_rigid_boundary(sph.is_boundary[i]) || is_open_boundary(sph.open_boundary_id[i]) {
             continue;
         }
         let model = table.model(atoms.atom_type[i] as usize);
@@ -483,6 +504,9 @@ pub fn sph_conduction(
     let mut lap_comp = 0.0f64;
 
     for (i, j) in neighbor.pairs(nlocal) {
+        if is_open_boundary(sph.open_boundary_id[i]) {
+            continue;
+        }
         if cur_i != Some(i) {
             if let Some(prev) = cur_i {
                 sph.lap_t[prev] += lap_sum + lap_comp;
@@ -491,7 +515,11 @@ pub fn sph_conduction(
             lap_sum = 0.0;
             lap_comp = 0.0;
         }
-        if is_rigid_boundary(sph.is_boundary[i]) || is_rigid_boundary(sph.is_boundary[j]) {
+        if is_rigid_boundary(sph.is_boundary[i])
+            || is_rigid_boundary(sph.is_boundary[j])
+            || is_open_boundary(sph.open_boundary_id[i])
+            || is_open_boundary(sph.open_boundary_id[j])
+        {
             continue;
         }
         let ti = sph.temperature[i];
@@ -553,7 +581,7 @@ pub fn sph_temperature_update(
     let mut sph = registry.expect_mut::<SphAtom>("sph_temperature_update");
     let dt = atoms.dt;
     for i in 0..atoms.nlocal() as usize {
-        if is_rigid_boundary(sph.is_boundary[i]) {
+        if is_rigid_boundary(sph.is_boundary[i]) || is_open_boundary(sph.open_boundary_id[i]) {
             continue;
         }
         let mat = match table.model(atoms.atom_type[i] as usize) {
@@ -594,7 +622,7 @@ pub fn sph_constitutive_update(
     let mut sph = registry.expect_mut::<SphAtom>("sph_constitutive_update");
     let dt = atoms.dt;
     for i in 0..atoms.nlocal() as usize {
-        if is_rigid_boundary(sph.is_boundary[i]) {
+        if is_rigid_boundary(sph.is_boundary[i]) || is_open_boundary(sph.open_boundary_id[i]) {
             continue;
         }
         match table.model(atoms.atom_type[i] as usize) {
@@ -789,6 +817,9 @@ pub fn sph_momentum(
     let mut f_comp = [0.0f64; 3];
 
     for (i, j) in neighbor.pairs(nlocal) {
+        if is_open_boundary(sph.open_boundary_id[i]) {
+            continue;
+        }
         if cur_i != Some(i) {
             if let Some(prev) = cur_i {
                 for d in 0..3 {
@@ -970,8 +1001,8 @@ pub fn sph_gravity(
     let g = gravity.g;
     for i in 0..atoms.nlocal() as usize {
         // Skip boundary particles (floor/footpad are rigid; their weight is held
-        // by the structure, not the bed) so the plate reaction is pure bed force.
-        if sph.is_boundary[i] > 0.5 {
+        // by the structure, not the bed) and open-boundary buffer particles.
+        if sph.is_boundary[i] > 0.5 || is_open_boundary(sph.open_boundary_id[i]) {
             continue;
         }
         let m = sph.particle_mass[i];

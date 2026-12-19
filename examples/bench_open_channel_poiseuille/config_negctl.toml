@@ -1,0 +1,107 @@
+# Negative control: 3x wrong fluid viscosity (mu = 0.3 Pa*s vs reference 0.1 Pa*s)
+# Must be rejected by the analytical dp/dx = -120 Pa/m validation gate.
+
+[comm]
+processors_x = 1
+processors_y = 1
+processors_z = 1
+
+[domain]
+x_low = -0.006
+x_high = 0.046
+y_low = 0.0
+y_high = 0.001
+z_low = -0.0035
+z_high = 0.0135
+boundary_x = "fixed"
+boundary_y = "periodic"
+boundary_z = "fixed"
+
+[neighbor]
+newton = false
+skin_fraction = 1.2
+bin_size = 0.0032
+
+[validation]
+h_chan = 0.01
+l_chan = 0.04
+u_max = 0.015
+mu_ref = 0.1
+p_out = 0.0
+x_meas_lo = 0.008
+x_meas_hi = 0.032
+nz_bins = 10
+nx_bins = 16
+expect = "reject"
+
+[sph]
+[[sph.fluids]]
+name = "viscous"
+rho_0 = 1000.0
+c_0 = 0.5
+gamma = 7.0
+mu = 0.3
+delta_sph = 0.1
+p_background = 0.0
+clamp_negative_pressure = false
+no_slip_walls = true
+
+[[sph.insert]]
+material = "viscous"
+region_min = [-0.004, 0.0, -0.00301]
+region_max = [0.044, 0.001, 0.0]
+spacing = 0.001
+frozen = true
+
+[[sph.insert]]
+material = "viscous"
+region_min = [-0.004, 0.0, 0.01]
+region_max = [0.044, 0.001, 0.01301]
+spacing = 0.001
+frozen = true
+
+[[sph.insert]]
+material = "viscous"
+region_min = [-0.004, 0.0, 0.0]
+region_max = [0.044, 0.001, 0.01]
+spacing = 0.001
+velocity = [0.01, 0.0, 0.0]
+
+[[open_boundary.zones]]
+name = "inlet"
+kind = "inlet"
+material = "viscous"
+plane_origin = [0.0, 0.0, 0.0]
+normal = [1.0, 0.0, 0.0]
+thickness = 0.004
+spacing = 0.001
+aperture_min = [-1e9, -1e9, 0.0]
+aperture_max = [1e9, 1e9, 0.01]
+velocity_mode = "parabolic"
+v_max = 0.015
+profile_axis = 2
+axis_min = 0.0
+axis_max = 0.01
+pressure_mode = "extrapolated"
+pressure = 0.0
+
+[[open_boundary.zones]]
+name = "outlet"
+kind = "outlet"
+material = "viscous"
+plane_origin = [0.04, 0.0, 0.0]
+normal = [-1.0, 0.0, 0.0]
+thickness = 0.004
+spacing = 0.001
+aperture_min = [-1e9, -1e9, 0.0]
+aperture_max = [1e9, 1e9, 0.01]
+velocity_mode = "extrapolated"
+velocity = [0.01, 0.0, 0.0]
+velocity_zero_gradient = true
+pressure_mode = "constant"
+pressure = 0.0
+
+[[run]]
+name = "open_poiseuille_negctl"
+steps = 2000
+dt = 2.0e-4

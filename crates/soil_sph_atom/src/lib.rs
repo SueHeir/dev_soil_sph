@@ -158,6 +158,13 @@ pub struct SphAtom {
     /// `sph_density_velgrad` and committed in `sph_integrate_density`.
     #[zero]
     pub grad_rho_valid_next: Vec<f64>,
+    /// Open-boundary buffer zone membership ID: `0.0` = free fluid or rigid
+    /// boundary particle; `1.0, 2.0, ...` = 1-based zone ID into
+    /// `SphOpenBoundaries` (Tafuni et al. 2018 inlet/outlet buffer).
+    /// Forwarded to ghosts so neighbor sums and ghost-node interpolation see
+    /// identical fluid vs. buffer roles across MPI ranks.
+    #[forward]
+    pub open_boundary_id: Vec<f64>,
 }
 
 impl Default for SphAtom {
@@ -194,6 +201,7 @@ impl SphAtom {
             grad_rho_next: Vec::new(),
             grad_rho_valid: Vec::new(),
             grad_rho_valid_next: Vec::new(),
+            open_boundary_id: Vec::new(),
         }
     }
 }
