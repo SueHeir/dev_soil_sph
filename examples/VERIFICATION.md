@@ -12,12 +12,13 @@ Scientific validation and cross-code comparisons live in
 
 ## Summary Ledger
 
-| Check | Example / Driver | Verification target | Pass band | Measured (`Elizabeths-Mac-Mini-2`, `arm64`) | Verdict |
+| Check | Example / Driver | Verification target | Pass band | Measured | Verdict |
 |---|---|---|---|---|---|
 | Uniform lattice rest state | [`rest_state`](rest_state/README.md) (`examples/rest_state/sweep.py`) | Zero-gravity periodic lattice preserves equilibrium | max speed `< 1e-2 m/s` (target `→ 0`) | `4.735e-15 m/s` | **PASS** |
 | Column collapse MPI invariance | [`column_collapse/mpi_invariance.py`](column_collapse/mpi_invariance.py) | 1/2/4-rank `1x1x1`, `2x1x1`, `4x1x1` invariance on `config_a.toml` (`--features mpi_backend`) | `profile_Linf ≤ 1e-6 m`, metric diffs `≤ 1e-6`, speed/T rel diff `≤ 1e-4` | `0.000e+00` bit-exact across 1, 2, 4 ranks (`runout_n = 2.50`, `height_n = 0.99`) | **PASS** |
-| Constitutive ODE convergence | `cargo test --release -p soil_sph_constitutive` | Dunatunga & Kamrin (2015) App. B single-point return map vs. 4th-order RK4 reference | 1st-order convergence in `Δt`, separation `ρ < ρ_c → σ = 0`, elastic & steady-shear limits | 33/33 workspace unit tests pass | **PASS** |
-| Free-surface profile plugin MPI invariance | [`free_surface_profile/mpi_invariance.py`](free_surface_profile/README.md) | 1/2/4-rank `1x1x1`, `2x1x1`, `4x1x1` invariance of every recorded history row, snapshot profile, final profile and derived toe / `A_n` / arrest time (`--features mpi_backend`) | `t = 0` bit-identical; `t > 0` lengths `≤ 1e-6 m`, speed / KE rel `≤ 1e-4` | 254/254 `t > 0` values bit-identical on 2 and 4 ranks; KE rel `1.1e-15` (`mini-1`) | **PASS** |
+| Constitutive ODE convergence | `cargo test --release -p soil_sph_constitutive` | Dunatunga & Kamrin (2015) App. B single-point return map vs. 4th-order RK4 reference | 1st-order convergence in `Δt`, separation `ρ < ρ_c → σ = 0`, elastic & steady-shear limits; rigid rotation against `R s Rᵀ`; transport coefficients against Chapman–Enskog and Enskog | 25/25 `soil_sph_constitutive` unit tests pass | **PASS** |
+| Narrow sub-domains | `cargo test -p soil_sph_core --features mpi_backend --test mpi_narrow_ranks` | 2 and 4 ranks equal 1 rank when a slab is narrower than the ghost cutoff | neighbour counts equal, fields within `1e-12` of the field maximum | 0 of 288 particles differ after 1 and 200 steps | **PASS** |
+| Free-surface profile plugin MPI invariance | [`free_surface_profile/mpi_invariance.py`](free_surface_profile/README.md) | 1/2/4-rank `1x1x1`, `2x1x1`, `4x1x1` invariance of every recorded history row, snapshot profile, final profile and derived toe / `A_n` / arrest time (`--features mpi_backend`) | `t = 0` bit-identical; `t > 0` lengths `≤ 1e-6 m`, speed / KE rel `≤ 1e-4` | 254/254 `t > 0` values bit-identical on 2 and 4 ranks; KE rel `8.8e-16` | **PASS** |
 
 ---
 
@@ -57,15 +58,13 @@ Tolerances:
 
 | Ranks | Layout | `n_fluid` | run-out | height | `front_reach` (m) | `h_max` (m) | `profile_Linf` vs 1-rank | Result |
 |---:|---|---:|---:|---:|---:|---:|---:|---|
-| 1 | `1x1x1` | 300 | `2.50` | `0.99` | `0.087800` | `0.024800` | `0.000e+00 m` | **PASS** |
-| 2 | `2x1x1` | 300 | `2.50` | `0.99` | `0.087800` | `0.024800` | `0.000e+00 m` | **PASS** |
-| 4 | `4x1x1` | 300 | `2.50` | `0.99` | `0.087800` | `0.024800` | `0.000e+00 m` | **PASS** |
+| 1 | `1x1x1` | 300 | `2.50` | `0.99` | `0.087900` | `0.024800` | `0.000e+00 m` | **PASS** |
+| 2 | `2x1x1` | 300 | `2.50` | `0.99` | `0.087900` | `0.024800` | `0.000e+00 m` | **PASS** |
+| 4 | `4x1x1` | 300 | `2.50` | `0.99` | `0.087900` | `0.024800` | `0.000e+00 m` | **PASS** |
 
-All three rank counts also match identically in `max_speed = 8.118e-2 m/s` and
-`max_t = 5.635e-6 m²/s²`. Measured 2026-12-09 on `mini-1`
-(`Elizabeths-Mac-Mini`, `arm64`, Darwin) from unchanged `main`; the CSV carries
-a `host` column. (The previously committed `8.126e-2` / `5.609e-6` were stale
-and are not reproduced by current `main`; the invariance verdict is unchanged.)
+All three rank counts also match identically in `max_speed = 7.821e-2 m/s` and
+`max_t = 4.834e-6 m²/s²`. Measured 2026-12-25 on `x86_64` Linux; before the stress
+fixes the values were `8.118e-2` / `5.635e-6` with `front_reach = 0.087800 m`.
 Results are recorded in
 [`column_collapse/plots/column_collapse_mpi_invariance.csv`](column_collapse/plots/column_collapse_mpi_invariance.csv).
 
@@ -94,6 +93,13 @@ Runge–Kutta integration of the continuous constitutive ODE, verifying first-or
 convergence in `Δt`, tension-free separation (`ρ < ρ_c → σ = 0`), elastic trial
 preservation below yield, and steady-shear convergence to `μ(I)`.
 
+Rigid rotation about four axes by up to 90° must reproduce `R s Rᵀ` at first order in
+`Δt`. The code failed this until 2026-12-25 because the co-rotational term had the
+wrong sign, which the RK4 comparison missed by calling the same function; the RK4 rate
+now builds its own `W s − s W`. The kinetic-theory viscosity and conductivity must equal
+the elastic Enskog values from `Φ = 10⁻³` to `0.6` and the expanded Gidaspow closure at
+`e = 0.7`, both to `1e-12`. The code failed both until the same date.
+
 ---
 
 ## 4. Free-Surface Profile Plugin MPI Invariance (`free_surface_profile`)
@@ -108,15 +114,16 @@ kinetic energy), 4 snapshot profiles (initial, two normalized-time and one
 absolute-time request), the final profile, and the derived contiguous toe,
 `A_n` and 95 % arrest time.
 
-Measured on `mini-1` (`aarch64-apple-darwin`, OpenMPI 5.0.11):
+Measured 2026-12-25 on `x86_64` Linux:
 
 | Ranks | History rows | Snapshots | `n_mobile` | `t = 0` bit-identical | `t > 0` values bit-identical | max length diff | KE rel diff | Result |
 |---:|---:|---:|---:|---|---:|---:|---:|---|
 | 1 | 21 | 4 | 300 | yes | 254/254 | `0` | `0` | **PASS** |
-| 2 | 21 | 4 | 300 | yes | 254/254 | `0` | `1.1e-15` | **PASS** |
-| 4 | 21 | 4 | 300 | yes | 254/254 | `0` | `1.1e-15` | **PASS** |
+| 2 | 21 | 4 | 300 | yes | 254/254 | `0` | `8.2e-16` | **PASS** |
+| 4 | 21 | 4 | 300 | yes | 254/254 | `0` | `8.8e-16` | **PASS** |
 
-Derived on all three layouts: toe `0.04750 m`, `A_n = 0.7369`, `t_95 = 0.1000 s`.
+Derived on all three layouts: toe `0.04750 m`, `A_n = 0.7181`, `t_95 = 0.1000 s`
+(`0.7369` was recorded earlier; the code before the stress fixes gives `0.7182`).
 The only non-bit-identical quantity is the kinetic energy, a per-rank sum
 whose summation order follows the decomposition; every max-reduced quantity is
 exactly invariant. Pass band: `t = 0` bit-identical (KE rel `≤ 1e-13`),

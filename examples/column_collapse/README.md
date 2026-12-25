@@ -29,45 +29,40 @@ from the emitted deposit profiles versus the Lube/Lajeunesse/LSP pass bands.
 The `a=2` gate keeps the original bands unchanged: run-out `[2.40, 3.60]` and
 height `[0.80, 1.70]`.
 
-Current sweep result: `sweep.py` re-run 2026-12-09 from unchanged `main` on
-`mini-1` (`Elizabeths-Mac-Mini`, `arm64`, Darwin), with interior-only Marrone
-δ-SPH `DELTA_SPH = 0.05` gated by explicit `grad_rho_valid` for
-`det(B_i) > 0.75`, `AV = (0.08, 0.60)`, and unrenormalized `velgrad`. **The
-sweep exits non-zero (FAIL).** 5/6 plotted cases PASS (`a=0.5`, `a=2`, `a=3`,
-`a=6`, `a=2 negctl`) and 1/6 honestly FAILS (`a=1` height `0.69 < 0.75`). The
-`a=2` resolution study also **FAILS**: `config_a` (5.0 mm) `2.50` PASS,
-**`config_b` (3.3 mm) run-out `2.30 < 2.40` FAIL**, `config_c` (2.5 mm) `3.30`
-PASS. No band is widened. An independent second run of the same sweep on `mini-2` (`Elizabeths-Mac-Mini-2`,
-`arm64`) reproduced every per-case metric and exit code identically. Every case's own reported metrics, exit code and
-host are in [`plots/column_collapse_sweep_cases.csv`](plots/column_collapse_sweep_cases.csv);
-the plotted metrics (with `sim_host`) are in
-[`plots/column_collapse_results.csv`](plots/column_collapse_results.csv). The
-figure was rendered on elizabeth-hpc from the mini-1 deposit profiles, because
-the Macs' system `python3` (3.9) lacks `tomllib` and `matplotlib`.
+Current sweep result: `sweep.py` re-run 2026-12-25 on `x86_64` Linux after the
+stress-rotation and kinetic-theory fixes. **The sweep exits non-zero (FAIL).** 4/6
+plotted cases PASS (`a=0.5`, `a=2`, `a=3`, `a=2 negctl`) and 2/6 FAIL: `a=1` height
+`0.69 < 0.75` as before, and `a=6` run-out `7.90 > 7.59`, which was `7.50` PASS. The
+`a=2` resolution study also still **FAILS** at `config_b` (3.3 mm, `2.30 < 2.40`). No band
+is changed.
 
-`sweep.py` now runs end-to-end under that Python 3.9: TOML is read through
+With the seed temperature changed by 0.01 %, 0.1 % and ±1 %, the run-out is `7.10 / 7.10
+/ 7.50 / 7.90` before the stress fixes and `7.50 / 7.50 / 7.30 / 7.30` after, so the
+nominal verdict at `a=6` is within the scatter of the case. Previous code and previous
+records otherwise agree on this platform.
+
+Every case's own metrics and exit code are in
+[`plots/column_collapse_sweep_cases.csv`](plots/column_collapse_sweep_cases.csv); the
+plotted metrics are in
+[`plots/column_collapse_results.csv`](plots/column_collapse_results.csv). For `a=1` the
+two files give run-out `1.35` and `1.45`, one profile bin apart; both are in band.
+
+Under Python 3.9 `sweep.py` reads TOML through
 [`../toml_compat.py`](../toml_compat.py) (`tomllib` → `tomli` → a strict
 stdlib subset reader, checked equal to `tomllib` on every example config with
 `python3 examples/toml_compat.py --selftest`), and without `matplotlib` the
 figure is skipped with a `WITHHELD-plot` message while every gate is still
-evaluated from the CSVs. Re-run 2026-12-09 on `mini-1` with system Python 3.9
-(wall 1127 s) and on elizabeth-hpc (x86_64 Linux, `uv` + matplotlib): all 8
-cases and all 6 plotted gates give the same PASS/FAIL on both hosts, with the
-same metrics except `a=6` height `1.49` (mini-1) vs `1.50` (Linux), both inside
-`[1.22, 2.66]`. Both runs exit non-zero for the same two honest FAILs above.
-
-Earlier revisions of this page reported `config_b` `2.50` PASS, `a=1` run-out
-`1.45` and `a=6` `7.10 / 1.48`; current `main` does not reproduce those values.
+evaluated from the CSVs.
 
 | Case | expectation | run-out band | measured run-out | height band | measured height | result |
 |---|---|---:|---:|---:|---:|---|
 | `a=0.5` | positive experiment | `[0.60, 1.10]` | `0.73` (`0.72` CSV) | `[0.38, 0.62]` | `0.50` | PASS |
-| `a=1` | positive experiment | `[1.20, 2.20]` | `1.35` | `[0.75, 1.25]` | `0.69` | **FAIL** |
+| `a=1` | positive experiment | `[1.20, 2.20]` | `1.35` (`1.45` CSV) | `[0.75, 1.25]` | `0.69` | **FAIL** |
 | `a=2` (`config_a`, 5.0 mm) | accept | `[2.40, 3.60]` | `2.50` | `[0.80, 1.70]` | `0.99` | PASS |
-| `a=2` (`config_b`, 3.3 mm, not plotted) | accept | `[2.40, 3.60]` | `2.30` | `[0.80, 1.70]` | `0.94` | **FAIL** |
+| `a=2` (`config_b`, 3.3 mm, not plotted) | accept | `[2.40, 3.60]` | `2.30` | `[0.80, 1.70]` | `0.95` | **FAIL** |
 | `a=2` (`config_c`, 2.5 mm, not plotted) | accept | `[2.40, 3.60]` | `3.30` | `[0.80, 1.70]` | `0.99` | PASS |
 | `a=3` | accept | `[3.95, 4.78]` | `4.10` | `[0.95, 2.02]` | `1.17` | PASS |
-| `a=6` | positive experiment | `[6.27, 7.59]` | `7.50` | `[1.22, 2.66]` | `1.49` | PASS |
+| `a=6` | positive experiment | `[6.27, 7.59]` | `7.90` | `[1.22, 2.66]` | `1.52` | **FAIL** |
 | `a=2` negative control | reject | `[2.40, 3.60]` | `-0.10` | `[0.80, 1.70]` | `2.00` | PASS by rejection |
 
 Root causes fixed in `soil_sph_physics` / `soil_sph_atom` / `examples/column_collapse`:
@@ -104,12 +99,12 @@ source ~/projects/.build-env
 $BENCH_PYTHON examples/column_collapse/mpi_invariance.py
 ```
 
-Measured 2026-12-09 on `mini-1` (`Elizabeths-Mac-Mini`, `arm64`, Darwin):
+Measured 2026-12-25 on `x86_64` Linux:
 **PASS** across 1, 2, and 4 ranks with **`0.000e+00`** difference on
 `profile_Linf`, `front_reach`, `h_max`, `max_speed`, and `max_t`
 (`n_fluid = 300`, `runout_n = 2.50`, `height_n = 0.99`,
-`front_reach = 0.087800 m`, `h_max = 0.024800 m`, `max_speed = 8.118e-2 m/s`,
-`max_t = 5.635e-6 m²/s²`). Fixed by moving `sph_conduction` before
+`front_reach = 0.087900 m`, `h_max = 0.024800 m`, `max_speed = 7.821e-2 m/s`,
+`max_t = 4.834e-6 m²/s²`). Fixed by moving `sph_conduction` before
 `sph_integrate_density` (so local and ghost neighbors read the same step-start
 `ρ^n`) and using allocation-free register Neumaier compensated summation across
 all four SPH gather passes. Summary CSV:
@@ -120,7 +115,7 @@ all four SPH gather passes. Summary CSV:
 *Historical record.* The numbers in this section were measured during the
 ablation campaign and are kept as written. Current `main` does not reproduce
 all of them: `config_b` now gives `2.30` (FAIL, not `2.50`) and `a=6` gives
-`7.50` (not `7.10`). See the current sweep result above.
+`7.90` (FAIL, not `7.10`). See the current sweep result above.
 
 Controlled ablations on `mini-1` and `mini-2` (`aarch64-apple-darwin`)
 investigated the `0.06 L0` height shortfall at `a=1` (`0.69` vs `[0.75, 1.25]`):

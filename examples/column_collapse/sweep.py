@@ -34,7 +34,7 @@ CASES = [
 
 
 CASES_CSV = HERE / "plots" / "column_collapse_sweep_cases.csv"
-HOST = f"{platform.node()} ({platform.machine()}, {platform.system()})"
+HOST = f"{platform.machine()} {platform.system()}"
 
 
 def parse_case(stdout: str) -> dict[str, str]:

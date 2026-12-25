@@ -36,6 +36,10 @@ The plot shows the actual seated SPH pressure-sinkage branch against the
 Bekker/DIRT DEM exponent gate. The zero-gravity control uses the same geometry
 and material but disables gravity; it must be rejected by the same oracle.
 
+Measured 2026-12-25: `n = 0.970`, `R² = 0.960`, rise `1016.0 Pa` (PASS); zero-gravity
+control `n = 0.546`, `R² = 0.388`, rise `46.8 Pa` (rejected). The earlier record of
+`1454.2 Pa` predates the change of the driven plate to extrapolated density.
+
 ## References
 
 - M. G. Bekker, *Theory of Land Locomotion*, University of Michigan Press, 1956.

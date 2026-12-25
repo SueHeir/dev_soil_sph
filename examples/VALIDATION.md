@@ -27,19 +27,22 @@ python3 examples/ci_validation.py --suite all     # includes honest-FAIL column_
 `RUSTDOCFLAGS="-D warnings" cargo doc --workspace --no-deps` (PASS), and full
 validation sweep (**5/6 gates PASS, 1/6 honest FAIL**).
 
+**Stress and soil update:** 2026-12-25, `x86_64` Linux, soil `70cf05f`. All granular
+gates below were re-run after the stress-rotation and kinetic-theory fixes; see the
+[log](#stack-revalidation-log) for previous values. The fluid benchmarks
+(`bench_spheric_test2`, `bench_dualsphysics_floating_box`) were not re-run.
+
 ---
 
 ## Summary Ledger
 
-| Gate | Example(s) | Evidence tier | Pass band | Measured (`Elizabeths-Mac-Mini-2`, `arm64`) | Verdict |
+| Gate | Example(s) | Evidence tier | Pass band | Measured | Verdict |
 |---|---|---|---|---|---|
 | Hydrostatic column & tensile stability | [`hydrostatic_column`](hydrostatic_column/README.md) | Analytical hydrostatic balance + literature stability criterion (Bui et al. 2008) | `dp/dz / (-ρg) ∈ [0.7, 1.3]` (regression floor `≥ 0.9800`), `p_min ≥ -0.5% · ρgH` (`-3.31 Pa`), density spread `< 2%` | ratio `0.9896` (`-14562.2` vs `-14715.0 Pa/m`), `p_min = +43.98 Pa`, density spread `0.018%` | **PASS** |
 | μ(I) return-map recovery | [`simple_shear_mu_i`](simple_shear_mu_i/README.md) | Empirical flow law (Jop, Forterre & Pouliquen 2006; GDR MiDi 2004) | `(μ_s, μ_2, I_0)` within 2% of `(0.380, 0.640, 0.280)`, max residual `≤ 5e-3`, RMS `≤ 2e-3`, I-collapse `≤ 5e-3` | `(0.38001, 0.63985, 0.28042)`, max `1.87e-4`, RMS `5.17e-6`, I-collapse `1.62e-3` (all 6 checks PASS) | **PASS** |
-| Footpad bearing/sinkage | [`footpad`](footpad/README.md) | Empirical law + cross-code DEM (Bekker 1956/1969; Wong 2008; DIRT DEM) | `n ∈ [0.824, 1.600]`, `R² ≥ 0.90`, rise `≥ 500 Pa`, monotone (`≤ 2%` drop), zero-g rejected | `n = 0.975`, `R² = 0.947`, rise `1454.2 Pa` (83 samples), zero-g rejected (`n = 0.690`, `R² = 0.342`, `84.8 Pa`) | **PASS** |
-| Column collapse aspect sweep | [`column_collapse`](column_collapse/README.md) | Experimental envelope (Lube et al. 2005; Lajeunesse et al. 2005; LSP 2011 Eqs. 3.1–3.2) | Lube/Lajeunesse run-out & LSP height bands across `a = 0.5, 1, 2, 3, 6`, `a=2` `config_a/b/c`, plus `negctl` | `a=0.5`, `a=2` (`a/b/c`), `a=3`, `a=6`, `negctl` **PASS**; `a=1` height `0.69 < 0.75` **FAIL** | **FAIL** |
-| Lube et al. (2005) 1:1 granular collapse | [`bench_lube2005_granular_collapse`](bench_lube2005_granular_collapse/README.md) | Experimental paper replication (Lube et al. 2005, *PRE* **72**:041301, coarse quartz sand, `L_0 = 4.8 cm`) | Runout (Eqs. 3–4), height (Eqs. 6–7), duration `3.3 a^{1/2} ± 25%` (Eq. 17), `A_n ∈ [0.30, 0.44]` for `a > 2.8` (Eq. 11), plus `negctl` | `a=1.0, 1.5, 2.0, 3.0, 5.0, 7.0`, `negctl` **PASS** (7/8); `a=0.5` shallow 6-layer runout `0.458 < 0.510`, `t_∞ = 2.931 > 2.917` **FAIL**; `a=0.5` resolution ladder `Δx = 4/3/2 mm` runout `0.458/0.469/0.562`: 12-layer rung **PASS**, not converged | **FAIL** |
-| Column collapse aspect sweep | [`column_collapse`](column_collapse/README.md) | Experimental envelope (Lube et al. 2005; Lajeunesse et al. 2005; LSP 2011 Eqs. 3.1–3.2) | Lube/Lajeunesse run-out & LSP height bands across `a = 0.5, 1, 2, 3, 6`, `a=2` `config_a/b/c`, plus `negctl` | `a=0.5`, `a=2` (`config_a`, `config_c`), `a=3`, `a=6`, `negctl` **PASS**; `a=1` height `0.69 < 0.75` **FAIL**; `a=2` `config_b` run-out `2.30 < 2.40` **FAIL** | **FAIL** |
-| Lube et al. (2005) 1:1 granular collapse | [`bench_lube2005_granular_collapse`](bench_lube2005_granular_collapse/README.md) | Experimental paper replication (Lube et al. 2005, *PRE* **72**:041301, coarse quartz sand, `L_0 = 4.8 cm`) | Runout (Eqs. 3–4), height (Eqs. 6–7), duration `3.3 a^{1/2} ± 25%` (Eq. 17), `A_n ∈ [0.30, 0.44]` for `a > 2.8` (Eq. 11), plus `negctl` | `a=1.0, 1.5, 2.0, 3.0, 5.0, 7.0`, `negctl` **PASS** (7/8); `a=0.5` shallow 6-layer runout `0.458 < 0.510`, `t_∞ = 2.931 > 2.917` **FAIL** | **FAIL** |
+| Footpad bearing/sinkage | [`footpad`](footpad/README.md) | Empirical law + cross-code DEM (Bekker 1956/1969; Wong 2008; DIRT DEM) | `n ∈ [0.824, 1.600]`, `R² ≥ 0.90`, rise `≥ 500 Pa`, monotone (`≤ 2%` drop), zero-g rejected | `n = 0.970`, `R² = 0.960`, rise `1016.0 Pa` (86 samples), zero-g rejected (`n = 0.546`, `R² = 0.388`, `46.8 Pa`) | **PASS** |
+| Lube et al. (2005) 1:1 granular collapse | [`bench_lube2005_granular_collapse`](bench_lube2005_granular_collapse/README.md) | Experimental paper replication (Lube et al. 2005, *PRE* **72**:041301, coarse quartz sand, `L_0 = 4.8 cm`) | Runout (Eqs. 3–4), height (Eqs. 6–7), duration `3.3 a^{1/2} ± 25%` (Eq. 17), `A_n ∈ [0.30, 0.44]` for `a > 2.8` (Eq. 11), plus `negctl` | `a=1.0, 1.5, 2.0, 3.0, 5.0`, `negctl` **PASS** (6/8); `a=0.5` shallow 6-layer runout `0.458 < 0.510` **FAIL**; `a=7.0` `t_∞ = 6.505 < 6.548` **FAIL** (was `6.576` PASS); `a=0.5` resolution ladder `Δx = 4/3/2 mm` runout `0.458/0.469/0.604`: 12-layer rung **PASS**, not converged | **FAIL** |
+| Column collapse aspect sweep | [`column_collapse`](column_collapse/README.md) | Experimental envelope (Lube et al. 2005; Lajeunesse et al. 2005; LSP 2011 Eqs. 3.1–3.2) | Lube/Lajeunesse run-out & LSP height bands across `a = 0.5, 1, 2, 3, 6`, `a=2` `config_a/b/c`, plus `negctl` | `a=0.5`, `a=2` (`config_a`, `config_c`), `a=3`, `negctl` **PASS**; `a=1` height `0.69 < 0.75` **FAIL**; `a=2` `config_b` run-out `2.30 < 2.40` **FAIL**; `a=6` run-out `7.90 > 7.59` **FAIL** (was `7.50` PASS) | **FAIL** |
 | SPHERIC Test #2 3-D dam break on a box | [`bench_spheric_test2`](bench_spheric_test2/README.md) | Experimental benchmark (Kleefsman et al. 2005, *JCP* **206**:363–393; MARIN / SPHERIC Test 2) | `H1..H4` NRMSE `≤ 0.15/0.12×3`, `H2/H3/P1` arrival `±0.10 s`, `P1` 20 ms peak `9.85±35% kPa`, `P1/P3` NRMSE `≤ 0.25`, `ρ_max/ρ_0 ≤ 1.05`, mass drift `≤ 1e-6`, plus `negctl` | `H1..H4` NRMSE (`0.114/0.069/0.062/0.044` at `37 mm`), all arrivals, and `negctl` **PASS**; `P1/P3` ringing (`0.387/0.282`), `ρ_max=1.22`, mass drift `5.2–12.9%`, `fine` panic at `t=3.94 s` **FAIL** | **FAIL** |
 
 See [`VERIFICATION.md`](VERIFICATION.md) for the paired `rest_state` equilibrium
@@ -136,19 +139,22 @@ contact seating:
 
 | Check | Criterion | Measured |
 |---|---|---|
-| Seated pressure-sinkage exponent | `n ∈ [0.824, 1.600]` | `n = 0.975` ✓ |
-| Power-law fit quality | `R² ≥ 0.90` | `R² = 0.947` ✓ |
-| Excess pressure rise | `≥ 500 Pa` | `1454.2 Pa` ✓ |
-| Seated branch monotonicity | no drop larger than 2% sample-to-sample | PASS (83 samples) ✓ |
-| Negative control (`zero_g`) | zero-gravity case must be rejected by the same oracle | REJECTED (`n = 0.690`, `R² = 0.342`, `rise = 84.8 Pa`, rc=1) ✓ |
+| Seated pressure-sinkage exponent | `n ∈ [0.824, 1.600]` | `n = 0.970` ✓ |
+| Power-law fit quality | `R² ≥ 0.90` | `R² = 0.960` ✓ |
+| Excess pressure rise | `≥ 500 Pa` | `1016.0 Pa` ✓ |
+| Seated branch monotonicity | no drop larger than 2% sample-to-sample | PASS (86 samples) ✓ |
+| Negative control (`zero_g`) | zero-gravity case must be rejected by the same oracle | REJECTED (`n = 0.546`, `R² = 0.388`, `rise = 46.8 Pa`, rc=1) ✓ |
+
+Measured 2026-12-25. The previous record (`n = 0.975`, `R² = 0.947`, rise
+`1454.2 Pa`) was already out of date: `ca17cb7` (2026-12-09), which gave the driven
+plate extrapolated instead of continuity density, moved the rise to `1015.8 Pa`
+(`n = 0.975`, `R² = 0.959`). The stress fixes changed it to `1016.0 Pa`.
 
 ![footpad pressure-sinkage validation](footpad/plots/footpad_bekker_validation.png)
 
 **Honest weakness:** Validates the quasi-static seated loading branch only (not
-dynamic touchdown transients), and depends on separating static frozen floors
-(`is_boundary = 1.0`, Adami extrapolation) from driven rigid boundaries
-(`is_boundary = 2.0`, continuity density + constitutive stress) plus interior
-Marrone δ-SPH (`DELTA_SPH = 0.05`, explicit `grad_rho_valid` for
+dynamic touchdown transients), and depends on Adami extrapolation for the frozen
+floor and the driven plate plus interior Marrone δ-SPH (`DELTA_SPH = 0.05`, explicit `grad_rho_valid` for
 `det(B_i) > 0.75`) and `AV = (0.08, 0.60)` to damp acoustic pressure
 oscillations under the penetrating plate.
 
@@ -187,25 +193,22 @@ run also asserts arrest (`max speed < 1 m/s`) and bounded granular temperature
 
 ### Aspect-ratio sweep & `a=2` resolution ladder (`sweep.py`)
 
-Re-run 2026-12-09 from unchanged `main` on `mini-1` (`Elizabeths-Mac-Mini`,
-`arm64`, Darwin) with interior-only Marrone δ-SPH (`DELTA_SPH = 0.05`, explicit
+Re-run 2026-12-25 on `x86_64` Linux after the stress fixes, with interior-only Marrone δ-SPH (`DELTA_SPH = 0.05`, explicit
 `grad_rho_valid` for `det(B_i) > 0.75`), `AV = (0.08, 0.60)`, and
-unrenormalized `velgrad`. Per-case metrics, exit codes and host:
+unrenormalized `velgrad`. Per-case metrics, exit codes and platform:
 [`column_collapse/plots/column_collapse_sweep_cases.csv`](column_collapse/plots/column_collapse_sweep_cases.csv).
-`sweep.py` exits non-zero. An independent second run of the same sweep on `mini-2` (`Elizabeths-Mac-Mini-2`,
-`arm64`) reproduced every per-case metric and exit code identically. Earlier revisions recorded `config_b` as `2.50`
-PASS, `a=1` run-out `1.45` and `a=6` `7.10 / 1.48`; current `main` does not
-reproduce those values.
+`sweep.py` exits non-zero. The unfixed code gives the 2026-12-09 values on this
+platform (`a=6` height `1.50` instead of `1.49`).
 
 | Case | Spacing / particles | Expectation | Run-out band | Measured run-out | Height band | Measured height | Result |
 |---|---|---|---:|---:|---:|---:|---|
 | `a=0.5` (`config_sweep_a0p5`) | 5.0 mm | accept | `[0.60, 1.10]` | `0.72` (`0.73` bin) | `[0.38, 0.62]` | `0.50` | **PASS** |
 | `a=1` (`config_sweep_a1`) | 5.0 mm | accept | `[1.20, 2.20]` | `1.35` | `[0.75, 1.25]` | `0.69` | **FAIL** |
 | `a=2` (`config_a`, coarse) | 5.0 mm, 300 | accept | `[2.40, 3.60]` | `2.50` | `[0.80, 1.70]` | `0.99` | **PASS** |
-| `a=2` (`config_b`, medium) | 3.3 mm, 900 | accept | `[2.40, 3.60]` | `2.30` | `[0.80, 1.70]` | `0.94` | **FAIL** |
+| `a=2` (`config_b`, medium) | 3.3 mm, 900 | accept | `[2.40, 3.60]` | `2.30` | `[0.80, 1.70]` | `0.95` (was `0.94`) | **FAIL** |
 | `a=2` (`config_c`, fine) | 2.5 mm, 2400 | accept | `[2.40, 3.60]` | `3.30` | `[0.80, 1.70]` | `0.99` | **PASS** |
 | `a=3` (`config_sweep_a3`) | 5.0 mm | accept | `[3.95, 4.78]` | `4.10` | `[0.95, 2.02]` | `1.17` | **PASS** |
-| `a=6` (`config_sweep_a6`) | 5.0 mm | accept | `[6.27, 7.59]` | `7.50` | `[1.22, 2.66]` | `1.49` | **PASS** |
+| `a=6` (`config_sweep_a6`) | 5.0 mm | accept | `[6.27, 7.59]` | `7.90` (was `7.50`) | `[1.22, 2.66]` | `1.52` (was `1.49`) | **FAIL** (was PASS) |
 | `a=2 negctl` (`config_negctl`) | 5.0 mm, 300 | reject | `[2.40, 3.60]` | `-0.10` | `[0.80, 1.70]` | `2.00` | **PASS by rejection** |
 
 ### Negative control — falsifiability guard
@@ -236,19 +239,23 @@ not vacuous).
 2. **`a=2` sits at the experimental transition `a_0`:** The `[2.40, 3.60]`
    window reflects published material/regime scatter across sand, rice, sugar,
    and glass beads, not a loosened numerical tolerance.
-3. **High `a` vs. continuum diagnostic:** At `a=6`, `dev_soil_sph` sits inside
-   the Lube/Lajeunesse power-law envelope (`7.50` in `[6.27, 7.59]`, height
-   `1.49` in `[1.22, 2.66]`), only `0.09` below the run-out upper edge,, below the separate LSP continuum line (`13.20`).
-   Both references remain plotted.
-4. **Resolved `a=3` / `a=6` δ-SPH edge misses:** Replacing the implicit
+3. **`a=6` run-out over the upper edge (`7.90` vs `[6.27, 7.59]`, FAIL):** it was
+   `7.50` before the stress fixes; the stress-rotation fix alone gives `7.10` and the
+   kinetic-theory fix moves that to `7.90`. With the seed temperature changed by 0.01 %,
+   0.1 % and ±1 %, the run-out is `7.10 / 7.10 / 7.50 / 7.90` before the stress fixes
+   and `7.50 / 7.50 / 7.30 / 7.30` after, so the nominal verdict at `a=6` is within the
+   scatter of the case. One of those five runs misses the band with either code. The
+   height (`1.52`) is in band and the run-out stays below the LSP continuum line
+   (`13.20`).
+4. **`a=3` / `a=6` δ-SPH edge misses (history):** Replacing the implicit
    `grad_rho != [0, 0, 0]` gate with the explicit forwarded SoA flag
    `SphAtom::grad_rho_valid` (`det(B_i) > 0.75`) and pairing `DELTA_SPH = 0.05`
    with `AV = (0.08, 0.60)` brought both `a=3` (`4.10` in `[3.95, 4.78]`) and
-   `a=6` (`7.10` in `[6.27, 7.59]`, now `7.50` on current `main`) inside
-   their experimental bands. The claim at the time that all three `a=2`
+   `a=6` (`7.10` in `[6.27, 7.59]`, now `7.90`, see item 3) inside
+   their experimental bands at the time. The claim at the time that all three `a=2`
    resolutions also passed is not reproduced by current `main`; see item 5.
 5. **`a=2` resolution study FAILS at the medium resolution (`config_b`,
-   3.3 mm, 900 particles):** run-out `2.30 < 2.40` (height `0.94` in band),
+   3.3 mm, 900 particles):** run-out `2.30 < 2.40` (height `0.95` in band),
    while the coarse `config_a` (5.0 mm, `2.50`) and fine `config_c` (2.5 mm,
    `3.30`) pass. The run-out is therefore not monotone in resolution
    (`2.50 → 2.30 → 3.30`), so this study does not demonstrate convergence of
@@ -287,24 +294,31 @@ H. E. Huppert, R. S. J. Sparks & A. Freundt (2005), *Phys. Rev. E* **72**,
    (h/H_∞) d(x/L_∞) ∈ [0.30, 0.44]` around Lube's `A_n ≈ 0.37` for `a > 2.8`,
    plus free-fall top check `h_f = H_0 − ½ g t²` at `t = 83 ms` (Fig. 14 inset).
 
-### Measured sweep (`mini-1` / `mini-2`, `aarch64-apple-darwin`)
+### Measured sweep (2026-12-25, `x86_64` Linux)
 
 | Case | `(L_∞ − L_0)/L_0` (band) | `H_∞/L_0` (band) | `t_∞/√(L_0/g)` (band) | `A_n` (`a > 2.8`: `[0.30, 0.44]`) | Result |
 |---|---:|---:|---:|---:|---|
-| `a=0.5` | `0.458` (`[0.510, 0.920]`) | `0.496` (`[0.425, 0.575]`) | `2.931` (`[1.750, 2.917]`) | `0.687` (diag) | **FAIL** |
-| `a=1.0` | `1.125` (`[1.020, 1.840]`) | `0.878` (`[0.850, 1.150]`) | `3.503` (`[2.475, 4.125]`) | `0.537` (diag) | **PASS** |
+| `a=0.5` | `0.458` (`[0.510, 0.920]`) | `0.496` (`[0.425, 0.575]`) | `2.859` (`[1.750, 2.917]`) | `0.687` (diag) | **FAIL** |
+| `a=1.0` | `1.125` (`[1.020, 1.840]`) | `0.876` (`[0.850, 1.150]`) | `3.431` (`[2.475, 4.125]`) | `0.545` (diag) | **PASS** |
 | `a=1.5` | `1.875` (`[1.530, 2.760]`) | `1.072` (`[1.000, 1.488]`) | `3.860` (`[3.031, 5.052]`) | `0.494` (diag) | **PASS** |
-| `a=2.0` | `2.542` (`[2.145, 3.747]`) | `1.212` (`[1.122, 1.669]`) | `4.146` (`[3.500, 5.834]`) | `0.475` (diag) | **PASS** |
-| `a=3.0` | `3.875` (`[3.359, 5.263]`) | `1.470` (`[1.319, 1.963]`) | `5.004` (`[4.287, 7.145]`) | `0.426` | **PASS** |
-| `a=5.0` | `5.625` (`[4.722, 7.398]`) | `1.832` (`[1.618, 2.408]`) | `6.076` (`[5.534, 9.224]`) | `0.419` | **PASS** |
-| `a=7.0` | `6.875` (`[5.910, 9.258]`) | `2.120` (`[1.851, 2.755]`) | `6.648` (`[6.548, 10.914]`) | `0.429` | **PASS** |
-| `a=2.0 neg` | `1.625` (`[2.145, 3.747]`) | `1.428` (`[1.122, 1.669]`) | `5.361` (`[3.500, 5.834]`) | `0.617` (diag) | **PASS (rejected)** |
+| `a=2.0` | `2.792` (`[2.145, 3.747]`) | `1.219` (`[1.122, 1.669]`) | `4.360` (`[3.500, 5.834]`) | `0.440` (diag) | **PASS** |
+| `a=3.0` | `3.792` (`[3.359, 5.263]`) | `1.471` (`[1.319, 1.963]`) | `4.861` (`[4.287, 7.145]`) | `0.433` | **PASS** |
+| `a=5.0` | `5.458` (`[4.722, 7.398]`) | `1.835` (`[1.618, 2.408]`) | `5.718` (`[5.534, 9.224]`) | `0.431` | **PASS** |
+| `a=7.0` | `6.958` (`[5.910, 9.258]`) | `2.145` (`[1.851, 2.755]`) | `6.505` (`[6.548, 10.914]`) | `0.417` | **FAIL** |
+| `a=2.0 neg` | `2.042` (`[2.145, 3.747]`) | `1.273` (`[1.122, 1.669]`) | `5.504` (`[3.500, 5.834]`) | `0.600` (diag) | **PASS (rejected)** |
 
-Runout across `a = 1.0..7.0` tracks Lube Series A (`1.2 a`, `1.9 a^{2/3}`) to
-within `1.1–6.3%` (`a = 3, 5, 7`: `3.875` vs `3.952`, `5.625` vs `5.556`,
-`6.875` vs `6.953`). At `a = 7.0`, the `t = 83 ms` column top matches Lube's
-free-fall height `h_f/L_0 = 6.30` (Fig. 14 inset), and all `a > 2.8` final
-profiles collapse onto a universal curve with `A_n = 0.42–0.43`.
+`a = 7.0` now **FAILS** the duration band (`6.505 < 6.548`); the code before the fixes gives
+`6.576` PASS on the same machine, and the earlier record from another platform was `6.648`.
+The miss is smaller than one front sample (`5 ms = 0.071` in these units) on 2 ranks; a serial
+run gives `6.433`, a miss of 1.6 samples.
+`a = 7.0` ran on 2 MPI ranks, before and after the fixes; the other cases are serial.
+
+Runout at `a = 3, 5, 7` is `3.792`, `5.458`, `6.958` against Lube Series A `3.952`,
+`5.556`, `6.953`; at `a = 2.0` it is `2.792` against `2.400`. All `a > 2.8` final
+profiles have `A_n = 0.42–0.43`. At `a = 7.0` the column top at `t = 83 ms` is `6.31 L_0`
+against Lube's free-fall height `6.30` (Fig. 14 inset). The over-frictional control is still rejected, but its
+runout rose from `1.625` to `2.042`, closer to the lower edge `2.145`; the code before
+the fixes gives `1.792` on this platform.
 
 ![Lube 2005 scaling and front kinematics](bench_lube2005_granular_collapse/plots/lube2005_scaling.png)
 
@@ -316,29 +330,21 @@ Regenerated by `python3 examples/bench_lube2005_granular_collapse/sweep.py`.
 
 **Honest weakness:**
 1. **`a = 0.5` shallow-column shortfall (FAIL):** At `L_0 = 4.8 cm` and
-   `Δx = 4 mm`, `a = 0.5` has only 6 vertical fluid layers (`H_0 = 24 mm`),
-   under-predicting runout (`0.458 < 0.510`) and slightly exceeding the `t_95`
-   duration upper bound (`2.931 > 2.917`) while preserving exact central height
-   (`0.496` vs `0.500`). The band is kept untouched and the miss stays **FAIL**.
-   A matched vertical-resolution study (only `Δx` and a Courant-matched `dt`
-   change; `mini-2`) gives runout `0.458 / 0.469 / 0.562` and `t_95/√(L_0/g)`
-   `2.931 / 3.645 / 2.538` at `Δx = 4 / 3 / 2 mm` (6 / 8 / 12 layers): the
-   12-layer rung **PASSES** all bands with no constitutive change, and a fixed
-   2 mm toe threshold gives the same runouts, so the 6-layer miss is a
-   resolution artefact, not evidence of a μ(I) runout deficit. It is **not
-   converged**: the increments grow (`+0.011`, `+0.093`), the three-point
-   Richardson fit has no solution, the extra runout at `Δx = 2 mm` sits in a
-   single-particle-thick sheet, and `t_95` is non-monotone. A constitutive
-   share of the remaining `0.562` vs Series A `0.600` gap is not excluded. The
-   16-layer (`Δx = 1.5 mm`) rung is **WITHHELD** (time budget). See
-   [`bench_lube2005_granular_collapse/README.md`](bench_lube2005_granular_collapse/README.md#a--05-matched-vertical-resolution-study-mini-2-aarch64-apple-darwin)
+   `Δx = 4 mm`, `a = 0.5` has only 6 vertical fluid layers (`H_0 = 24 mm`) and
+   under-predicts runout (`0.458 < 0.510`). Its duration is now in band (`2.859`, was
+   `2.931 > 2.917`). With only `Δx` and a Courant-matched `dt` changed, runout is
+   `0.458 / 0.469 / 0.604` and `t_95/√(L_0/g)` is `2.859 / 3.592 / 2.359` at
+   `Δx = 4 / 3 / 2 mm`. The 12-layer rung passes all bands, but only with the `0.5 Δx`
+   toe threshold; a fixed 2 mm threshold gives `0.479`. The ladder is **not converged**
+   and the 16-layer rung is **WITHHELD** (time budget). See
+   [`bench_lube2005_granular_collapse/README.md`](bench_lube2005_granular_collapse/README.md#a--05-matched-vertical-resolution-study)
    and `plots/lube2005_a0p5_resolution.{csv,png}`.
 2. **Periodic-`y` slab vs. 10 cm channel sidewalls:** Neglects Plexiglas/wood
    sidewall drag (which Lube Sec. IV.B notes is minimal during spreading for
    `a ≤ 8` but affects late-stage thin avalanching).
 3. **Unmeasured μ(I) closures:** Lube et al. (2005) report `ρ_s`, `d`, and
    `θ_r`, not `μ_2` or `I_0`; those use standard GDR MiDi / Jop (2006) values.
-4. **High-`a` arrest time and `A_n` bias:** `t_∞` (`t_95`) runs `11–24%` below
+4. **High-`a` arrest time and `A_n` bias:** `t_∞` (`t_95`) runs `15–26%` below
    `3.3 a^{1/2}` and `A_n ≈ 0.42–0.43` sits slightly above Lube's `0.37`,
    reflecting the sharper SPH arrest and slightly thicker monolayer toe at
    `Δx = 4 mm` compared to `d = 1.5 mm` sand grains.
@@ -448,6 +454,15 @@ are excluded from `ci_validation.py` external validation claims:
   - Re-ran the `defluidization` demo smoke check: `T: 0.0500 -> 6.4361e-8 m²/s²`, `mean rho: 1375 -> 1482.5 kg/m³` (`max rho = 1500.3`), `70%` contact-supported, `bed height: 0.050 -> 0.0439 m`, `max speed: 1.763e-3 m/s` (PASS; still a demo, not an external validation).
 - **2026-12-09** (`main` at `8fdcea4`, sweep host `mini-1` = `Elizabeths-Mac-Mini` / `arm64` Darwin; MPI gate host `mini-1`):
   - Stale-evidence refresh of `column_collapse` only. `sweep.py` exits non-zero: `a=1` height `0.69 < 0.75` **FAIL** (run-out now `1.35`, was recorded `1.45`), `a=2` `config_b` run-out `2.30 < 2.40` **FAIL** (was recorded as `2.50` PASS), `a=6` `7.50 / 1.49` PASS (was recorded `7.10 / 1.48`); `a=0.5`, `config_a`, `config_c`, `a=3`, `negctl` unchanged and PASS. MPI 1/2/4-rank invariance still bit-exact PASS, with `max_speed = 8.118e-2`, `max_t = 5.635e-6` (was recorded `8.126e-2` / `5.609e-6`). No band changed. The 2026-12-07 entry above is superseded for these cases.
+- **2026-12-25** (soil `7316cc8` → `70cf05f`, `grass` unchanged at `3e00781`; `x86_64` Linux):
+  - **Why:** the co-rotational stress term had the wrong sign for `L_ab = ∂v_a/∂x_b`; the kinetic viscosity had an extra `1/Φ` and the kinetic conductivity used 75 instead of 150. The soil update removes duplicated ghosts on narrow sub-domains.
+  - **Verdicts that changed:** `column_collapse` `a=6` run-out `7.50` PASS → `7.90` **FAIL**; `bench_lube2005_granular_collapse` `a=7.0` `t_∞` `6.576` PASS → `6.505` **FAIL**. No band, tolerance, config or calibration was changed.
+  - **Still failing:** `column_collapse` `a=1` height and `a=2` `config_b` run-out; Lube `a=0.5` run-out.
+  - **Unchanged values:** `simple_shear_mu_i`, `hydrostatic_column`, `rest_state`; their committed figures are the earlier ones.
+  - **The soil update alone** changes no run-out, height or `footpad` result in the seven runs compared; the `a=1` maximum speed moves in its last printed digit.
+  - **Demos:** `shear_heating` Bagnold `T_ss` `3.4242e-4` → `2.2030e-4 m²/s²`; `conduction_test` `κ(T_0)` `0.2533` → `0.3645 Pa·s`; self-check errors stay `0.040` and `0.041`.
+  - **Rank invariance:** 1/2/4 ranks still agree in `column_collapse` `config_a` and `free_surface_profile`. Longer collapses do not stay bit-exact: Lube `a=7.0` on 1 and 2 ranks is identical to step 4000, differs by `10⁻¹⁶ m` at step 6000 and in the third digit of kinetic energy by step 15000, before and after the fixes.
+  - **Not re-run:** `bench_spheric_test2`, `bench_dualsphysics_floating_box`.
 
 ---
 
