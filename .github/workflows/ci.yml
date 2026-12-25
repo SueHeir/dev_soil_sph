@@ -78,5 +78,6 @@ jobs:
       - name: Run validation suite (green gates incl. MPI invariance)
         working-directory: dev_soil_sph
         env:
+          PRTE_MCA_rmaps_default_mapping_policy: ":oversubscribe"
           OMPI_MCA_rmaps_base_oversubscribe: "1"
         run: python3 examples/ci_validation.py --suite full
