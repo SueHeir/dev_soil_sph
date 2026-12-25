@@ -71,6 +71,10 @@ jobs:
         working-directory: dev_soil_sph
         run: cargo test --workspace
 
+      - name: Rank invariance on slabs narrower than the ghost cutoff
+        working-directory: dev_soil_sph
+        run: cargo test -p soil_sph_core --features mpi_backend --test mpi_narrow_ranks
+
       - name: Run validation suite (green gates incl. MPI invariance)
         working-directory: dev_soil_sph
         env:

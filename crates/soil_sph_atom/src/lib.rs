@@ -33,7 +33,7 @@ use grass_scheduler::prelude::*;
 use serde::Deserialize;
 use soil_derive::AtomData;
 
-use soil_core::{register_atom_data, Atom, AtomData, AtomPlugin, Config, ScheduleSetupSet};
+use soil_core::{register_atom_data, Atom, AtomPlugin, Config, ScheduleSetupSet};
 
 use soil_sph_constitutive::{ConstitutiveModel, MaterialParams, NewtonianFluidParams};
 

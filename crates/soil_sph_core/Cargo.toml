@@ -22,3 +22,8 @@ soil_sph_kernel.workspace = true
 soil_sph_constitutive.workspace = true
 soil_sph_atom.workspace = true
 soil_sph_physics.workspace = true
+
+[[test]]
+name = "mpi_narrow_ranks"
+harness = false
+required-features = ["mpi_backend"]
