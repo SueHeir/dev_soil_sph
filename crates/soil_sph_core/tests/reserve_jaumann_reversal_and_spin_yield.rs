@@ -49,10 +49,10 @@ fn euler_shear_reversal_residual_decreases_with_refinement() {
                 assert_eq!(rate, 0.0);
             }
         }
-        // For z = sxx + i*sxy, each step multiplies z+1 by 1+i*Lxy.
+        // For z = sxx + i*sxy, each step multiplies z-1 by 1-i*Lxy.
         // Opposite steps give conjugate factors with product 1+h².
         let a = (1.0 + h * h).powi(n) - 1.0;
-        for (actual, expected) in stress.into_iter().zip([a, -a, 0.0, 0.0, 0.0, 0.0]) {
+        for (actual, expected) in stress.into_iter().zip([-a, a, 0.0, 0.0, 0.0, 0.0]) {
             close(actual, expected);
         }
         stress[0]
@@ -60,7 +60,7 @@ fn euler_shear_reversal_residual_decreases_with_refinement() {
 
     let coarse = reversal(8, 0.25);
     let fine = reversal(16, 0.125);
-    assert!(0.0 < fine && fine < coarse);
+    assert!(coarse < fine && fine < 0.0);
 }
 
 #[test]

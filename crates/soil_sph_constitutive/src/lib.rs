@@ -23,7 +23,7 @@
 //!    with strain rate `D = ½(L + Lᵀ)`, spin `W = ½(L − Lᵀ)`, deviatoric rate
 //!    `D' = D − ⅓(tr D) I`, and inertial number `I = γ̇ᵖ d √ρ_s / √p`,
 //!    `μ(I) = μ_s + (μ_2 − μ_s) / (I_0 / I + 1)`.
-//!    A Jaumann trial deviator `s^tr = s^n + Δt (2 G D' + s^n W − W s^n)` is
+//!    A Jaumann trial deviator `s^tr = s^n + Δt (2 G D' + W s^n − s^n W)` is
 //!    elastic if `τ̄^tr ≤ μ_s p`; otherwise it is radially rescaled onto the yield
 //!    surface using the cancellation-safe quadratic root
 //!    `τ̄^{n+1} = 2 H / (B + √(B² − 4 H))`.
@@ -58,8 +58,9 @@
 //!   sustained by the contact branch (tension-free separation).
 //! - Tensors are full 3D. Symmetric tensors (deviatoric stress, strain rate) are
 //!   stored as `[f64; 6]` in the order `[xx, yy, zz, xy, xz, yz]`. The velocity
-//!   gradient `L = ∇v` is a general `[f64; 9]` in row-major order
-//!   `[xx, xy, xz, yx, yy, yz, zx, zy, zz]`.
+//!   gradient `L_ab = ∂v_a/∂x_b` is a general `[f64; 9]` in row-major order
+//!   `[xx, xy, xz, yx, yy, yz, zx, zy, zz]`, so `W = ½(L − Lᵀ)` turns material
+//!   vectors by `ẋ = W x` and a co-rotating stress obeys `ṡ = W s − s W`.
 //!
 //! All symmetric-tensor algebra is hand-rolled (`std`-only, no external crates),
 //! matching the sibling stack's `[f64; 3]` array-math style.
@@ -204,44 +205,27 @@ pub fn equiv_shear_stress(s: &Sym3) -> f64 {
     (0.5 * double_dot(s, s)).sqrt()
 }
 
-/// The Jaumann co-rotational term `s·W − W·s` for a symmetric `s` and an
-/// antisymmetric spin `W`.
-///
-/// `w` packs the three independent spin components `[w_xy, w_xz, w_yz]`, i.e.
-/// `W = [[0, w_xy, w_xz], [−w_xy, 0, w_yz], [−w_xz, −w_yz, 0]]`. The result
-/// `s·W − W·s` is symmetric, returned as a [`Sym3`].
+/// Co-rotational stress rate `W·s − s·W` for the spin `[w_xy, w_xz, w_yz]` of `L_ab = ∂v_a/∂x_b`.
 #[inline]
 pub fn jaumann_term(s: &Sym3, w: &[f64; 3]) -> Sym3 {
-    // Spin matrix W (antisymmetric):
-    //   W = [[ 0,    wxy,  wxz],
-    //        [-wxy,  0,    wyz],
-    //        [-wxz, -wyz,  0  ]]
     let (wxy, wxz, wyz) = (w[0], w[1], w[2]);
     let (sxx, syy, szz, sxy, sxz, syz) = (s[XX], s[YY], s[ZZ], s[XY], s[XZ], s[YZ]);
 
-    // R = s·W − W·s, with
+    // R = W·s − s·W, with
     //   W = [[ 0,    wxy,  wxz],
     //        [-wxy,  0,    wyz],
     //        [-wxz, -wyz,  0  ]].
-    // (s·W)_ik = Σ_j s_ij W_jk ; (W·s)_ik = Σ_j W_ij s_jk. R is symmetric.
-    //
-    // R_xx = -2(sxy·wxy + sxz·wxz)
-    // R_yy =  2(sxy·wxy - syz·wyz)
-    // R_zz =  2(sxz·wxz + syz·wyz)
-    // R_xy = (sxx - syy)·wxy - sxz·wyz - syz·wxz
-    // R_xz = (sxx - szz)·wxz + sxy·wyz - syz·wxy
-    // R_yz = (syy - szz)·wyz + sxy·wxz + sxz·wxy
-    let r_xx = -2.0 * (sxy * wxy + sxz * wxz);
-    let r_yy = 2.0 * (sxy * wxy - syz * wyz);
-    let r_zz = 2.0 * (sxz * wxz + syz * wyz);
-    let r_xy = (sxx - syy) * wxy - sxz * wyz - syz * wxz;
-    let r_xz = (sxx - szz) * wxz + sxy * wyz - syz * wxy;
-    let r_yz = (syy - szz) * wyz + sxy * wxz + sxz * wxy;
+    let r_xx = 2.0 * (sxy * wxy + sxz * wxz);
+    let r_yy = 2.0 * (syz * wyz - sxy * wxy);
+    let r_zz = -2.0 * (sxz * wxz + syz * wyz);
+    let r_xy = (syy - sxx) * wxy + sxz * wyz + syz * wxz;
+    let r_xz = (szz - sxx) * wxz - sxy * wyz + syz * wxy;
+    let r_yz = (szz - syy) * wyz - sxy * wxz - sxz * wxy;
 
     [r_xx, r_yy, r_zz, r_xy, r_xz, r_yz]
 }
 
-/// Decompose the velocity gradient `L = ∇v` (row-major `[f64; 9]`:
+/// Decompose the velocity gradient `L_ab = ∂v_a/∂x_b` (row-major `[f64; 9]`:
 /// `[L_xx, L_xy, L_xz, L_yx, L_yy, L_yz, L_zx, L_zy, L_zz]`) into the symmetric
 /// strain rate `D = ½(L + Lᵀ)` (as [`Sym3`]) and the spin `W = ½(L − Lᵀ)`
 /// (packed `[w_xy, w_xz, w_yz]`). See §2.
@@ -338,14 +322,14 @@ impl StressOut {
 /// viscoplastic return map cast for weakly-compressible SPH (§3.3).
 ///
 /// Pure function: given the old deviatoric stress `s_n`, the velocity gradient
-/// `l = ∇v` (row-major `[f64; 9]`), the *already-updated* density `rho`, the
+/// `l_ab = ∂v_a/∂x_b` (row-major `[f64; 9]`), the *already-updated* density `rho`, the
 /// step `dt`, and the material `params`, returns the new state ([`StressOut`]).
 ///
 /// # Algorithm (exactly §3.3)
 /// 1. **Density & pressure first.** `p = pressure(rho)`. If `rho < ρ_c` or
 ///    `p ≤ 0`, return stress-free (disconnected).
 /// 2. **Jaumann elastic trial.** With `D, W` from `L`,
-///    `s_tr = s_n + dt (2G D' + s_n·W − W·s_n)`; `τ̄_tr = sqrt(½ s_tr:s_tr)`.
+///    `s_tr = s_n + dt (2G D' + W·s_n − s_n·W)`; `τ̄_tr = sqrt(½ s_tr:s_tr)`.
 /// 3. **Yield check.** If `τ̄_tr ≤ μ_s p`: elastic, `s_{n+1} = s_tr`.
 /// 4. **Else plastic.** With `ξ = I_0/(d√ρ_s)`,
 ///    `S0 = μ_s p`, `S2 = μ_2 p`, `α = ξ G dt √p`,

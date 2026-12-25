@@ -17,13 +17,23 @@ use super::*;
 // Continuous constitutive ODE — the reference law the forward scheme discretizes
 // ---------------------------------------------------------------------------
 
+/// `W s − s W` by dense matrix products, without production code.
+fn spin_rate(s: &Sym3, w: &[f64; 3]) -> Sym3 {
+    let sm = [[s[0], s[3], s[4]], [s[3], s[1], s[5]], [s[4], s[5], s[2]]];
+    let wm = [[0.0, w[0], w[1]], [-w[0], 0.0, w[2]], [-w[1], -w[2], 0.0]];
+    let at = |i: usize, j: usize| -> f64 {
+        (0..3).map(|k| wm[i][k] * sm[k][j] - sm[i][k] * wm[k][j]).sum()
+    };
+    [at(0, 0), at(1, 1), at(2, 2), at(0, 1), at(0, 2), at(1, 2)]
+}
+
 /// The continuous rate `ṡ` of the deviatoric stress at fixed density (the dense
 /// branch, `ρ ≥ ρ_c`, `p > 0`). This is the ODE that [`update_stress`] is a
 /// first-order (return-map / backward-projected forward-Euler) discretization
 /// of, and that the RK4 reference below integrates.
 ///
 /// Rate form (§3.3, continuous limit):
-/// - Elastic trial rate `ṡ_tr = 2G D' + sW − Ws`.
+/// - Elastic trial rate `ṡ_tr = 2G D' + Ws − sW`.
 /// - Below yield (`τ̄ ≤ μ_s p`): `ṡ = ṡ_tr`.
 /// - At/above yield: viscoplastic flow removes the excess shear stress along the
 ///   current deviator direction at rate `G γ̇ᵖ`, where `γ̇ᵖ` is fixed by the
@@ -36,7 +46,7 @@ fn dev_stress_rate(s: &Sym3, l: &[f64; 9], rho: f64, params: &MaterialParams) ->
     let g = params.g_shear;
     let (d, w) = decompose_velocity_gradient(l);
     let d_dev = deviator(&d);
-    let jt = jaumann_term(s, &w);
+    let jt = spin_rate(s, &w);
 
     // Elastic trial rate.
     let mut rate: Sym3 = [
@@ -376,35 +386,80 @@ fn plastic_caps_stress_at_yield_surface() {
 
 #[test]
 fn jaumann_term_is_traceless_and_symmetric_consistent() {
-    // s·W − W·s must be deviatoric-preserving: its trace is zero.
     let s: Sym3 = [3.0, -1.0, -2.0, 0.7, 0.4, -0.9];
     let w = [0.3, -0.2, 0.5];
     let r = jaumann_term(&s, &w);
     assert!(trace(&r).abs() < 1e-12);
-    // Cross-check against a brute-force 3×3 matrix multiply.
-    let sm = [
-        [s[XX], s[XY], s[XZ]],
-        [s[XY], s[YY], s[YZ]],
-        [s[XZ], s[YZ], s[ZZ]],
+    assert!(dist(&r, &spin_rate(&s, &w)) < 1e-12);
+}
+
+/// `R s Rᵀ` for a rotation of `angle` about the unit `axis` (Rodrigues), without production code.
+fn rotated(s: &Sym3, axis: [f64; 3], angle: f64) -> Sym3 {
+    let (c, sn) = (angle.cos(), angle.sin());
+    let cross = [
+        [0.0, -axis[2], axis[1]],
+        [axis[2], 0.0, -axis[0]],
+        [-axis[1], axis[0], 0.0],
     ];
-    let wm = [
-        [0.0, w[0], w[1]],
-        [-w[0], 0.0, w[2]],
-        [-w[1], -w[2], 0.0],
-    ];
-    // R = s·w − w·s
-    let mut rm = [[0.0; 3]; 3];
-    for i in 0..3 {
-        for j in 0..3 {
-            let mut acc = 0.0;
-            for k in 0..3 {
-                acc += sm[i][k] * wm[k][j] - wm[i][k] * sm[k][j];
+    let r: [[f64; 3]; 3] = std::array::from_fn(|i| {
+        std::array::from_fn(|j| {
+            let identity = if i == j { c } else { 0.0 };
+            identity + sn * cross[i][j] + (1.0 - c) * axis[i] * axis[j]
+        })
+    });
+    let m = [[s[0], s[3], s[4]], [s[3], s[1], s[5]], [s[4], s[5], s[2]]];
+    let at = |i: usize, j: usize| -> f64 {
+        let mut sum = 0.0;
+        for a in 0..3 {
+            for b in 0..3 {
+                sum += r[i][a] * m[a][b] * r[j][b];
             }
-            rm[i][j] = acc;
+        }
+        sum
+    };
+    [at(0, 0), at(1, 1), at(2, 2), at(0, 1), at(0, 2), at(1, 2)]
+}
+
+#[test]
+fn rigid_rotation_carries_the_stress_with_the_body() {
+    let params = MaterialParams::glass_beads_v0();
+    let rho = 1.01 * params.rho_c;
+    let s0: Sym3 = [900.0, -500.0, -400.0, 250.0, -150.0, 350.0];
+    let norm = double_dot(&s0, &s0).sqrt();
+    let k = 1.0 / 3.0;
+    for axis in [
+        [1.0, 0.0, 0.0],
+        [0.0, 1.0, 0.0],
+        [0.0, 0.0, 1.0],
+        [2.0 * k, -k, 2.0 * k],
+    ] {
+        // v = ω × x gives L_ab = ∂v_a/∂x_b = −ε_abc ω_c.
+        let [x, y, z] = axis;
+        let l = [0.0, -z, y, z, 0.0, -x, -y, x, 0.0];
+        for degrees in [22.5_f64, 45.0, 90.0] {
+            let angle = degrees.to_radians();
+            let error = |steps: u32| {
+                let mut s = s0;
+                for _ in 0..steps {
+                    let out = update_stress(&s, &l, rho, angle / f64::from(steps), &params);
+                    assert_eq!(out.gamma_dot_p, 0.0);
+                    s = out.dev_stress;
+                }
+                let exact = rotated(&s0, axis, angle);
+                let gap: Sym3 = std::array::from_fn(|i| s[i] - exact[i]);
+                double_dot(&gap, &gap).sqrt() / norm
+            };
+            let (coarse, fine) = (error(10_000), error(20_000));
+            assert!(
+                fine < 3e-4,
+                "axis {axis:?}, {degrees} deg: relative error {fine:.3e}"
+            );
+            assert!(
+                (coarse / fine - 2.0).abs() < 0.01,
+                "axis {axis:?}, {degrees} deg: {coarse:.3e} to {fine:.3e} is not first order"
+            );
         }
     }
-    let r_ref: Sym3 = [rm[0][0], rm[1][1], rm[2][2], rm[0][1], rm[0][2], rm[1][2]];
-    assert!(dist(&r, &r_ref) < 1e-12);
 }
 
 // ── Kinetic-theory branch + granular temperature (§11) ───────────────────────
