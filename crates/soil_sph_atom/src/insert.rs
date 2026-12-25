@@ -16,14 +16,16 @@ use soil_sph_constitutive::{
 
 use crate::{SphAtom, SphConfig, SphMaterialTable};
 
-/// Inserts dev_soil_sph particles at setup time from `[[sph.insert]]` blocks.
+/// Inserts the `[[sph.insert]]` particles once, in the setup of the first `[[run]]` stage.
 pub struct SphAtomInsertPlugin;
 
 impl Plugin for SphAtomInsertPlugin {
     fn build(&self, app: &mut App) {
         // Run after domain decomposition so each rank's subdomain bounds exist.
         app.add_setup_system(
-            sph_insert_atoms.after("domain_read_input"),
+            sph_insert_atoms
+                .after("domain_read_input")
+                .run_if(first_stage_only()),
             ScheduleSetupSet::Setup,
         );
     }
