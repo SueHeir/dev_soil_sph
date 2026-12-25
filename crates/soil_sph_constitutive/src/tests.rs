@@ -588,3 +588,59 @@ fn kt_conductivity_scales_with_sqrt_t_and_is_positive() {
     assert!(k1 > 0.0);
     assert!((k4 / k1 - 2.0).abs() < 1e-9, "κ ∝ √T"); // 4× T → 2× κ
 }
+
+/// Chapman–Enskog viscosity `5/(16 d²) √(m kT/π)` of dilute elastic spheres, with `kT = m T`.
+fn dilute_viscosity(t: f64, p: &MaterialParams) -> f64 {
+    let pi = std::f64::consts::PI;
+    let m = p.rho_s * pi * p.d.powi(3) / 6.0;
+    5.0 / (16.0 * p.d * p.d) * (m * m * t / pi).sqrt()
+}
+
+#[track_caller]
+fn assert_relative(actual: f64, expected: f64, tol: f64) {
+    let error = (actual / expected - 1.0).abs();
+    assert!(error <= tol, "{actual:e} is not {expected:e} (relative error {error:.2e})");
+}
+
+#[test]
+fn elastic_kt_transport_matches_enskog_from_dilute_to_dense() {
+    let p = MaterialParams {
+        restitution: 1.0,
+        ..MaterialParams::glass_beads_v0()
+    };
+    let t = 0.01;
+    let pi = std::f64::consts::PI;
+    let eta_0 = dilute_viscosity(t, &p);
+    let kappa_0 = 3.75 * eta_0;
+    let dilute = 1.0e-6 * p.rho_s;
+    assert_relative(kt_shear_viscosity(dilute, t, &p), eta_0, 1e-5);
+    assert_relative(kt_conductivity(dilute, t, &p), kappa_0, 1e-5);
+
+    // Chapman & Cowling (1970) §16.41–16.42 with y = 4 Φ g₀.
+    for phi in [0.001, 0.01, 0.1, 0.3, 0.5, 0.6] {
+        let g0 = (1.0 - 0.5 * phi) / (1.0_f64 - phi).powi(3);
+        let y = 4.0 * phi * g0;
+        let eta = eta_0 / g0 * ((1.0 + 0.4 * y).powi(2) + 48.0 / (25.0 * pi) * y * y);
+        let kappa = kappa_0 / g0 * ((1.0 + 0.6 * y).powi(2) + 32.0 / (25.0 * pi) * y * y);
+        assert_relative(kt_shear_viscosity(phi * p.rho_s, t, &p), eta, 1e-12);
+        assert_relative(kt_conductivity(phi * p.rho_s, t, &p), kappa, 1e-12);
+    }
+}
+
+#[test]
+fn inelastic_kt_transport_matches_the_expanded_gidaspow_closure() {
+    let p = MaterialParams::glass_beads_v0();
+    let t = 0.01_f64;
+    let sqrt_pi = std::f64::consts::PI.sqrt();
+    let scale = p.rho_s * p.d * t.sqrt();
+    for phi in [0.001, 0.01, 0.1, 0.3, 0.5, 0.6] {
+        let g0 = (1.0 - 0.5 * phi) / (1.0_f64 - phi).powi(3);
+        let c = (1.0 + p.restitution) * g0;
+        let eta = 4.0 / 5.0 * phi * phi * c / sqrt_pi
+            + sqrt_pi * (phi * phi * c / 15.0 + phi / 6.0 + 10.0 / (96.0 * c));
+        let kappa = 2.0 * phi * phi * c / sqrt_pi
+            + sqrt_pi * (9.0 / 16.0 * phi * phi * c + 15.0 / 16.0 * phi + 25.0 / (64.0 * c));
+        assert_relative(kt_shear_viscosity(phi * p.rho_s, t, &p), scale * eta, 1e-12);
+        assert_relative(kt_conductivity(phi * p.rho_s, t, &p), scale * kappa, 1e-12);
+    }
+}

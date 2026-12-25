@@ -15,7 +15,7 @@ fn integrate(mut t: f64, check_step: impl Fn(f64, f64)) -> (f64, f64) {
     };
     let rho = 1.0;
     let a = 18.0 / PI.sqrt();
-    let e = 3.6 / PI.sqrt() + (529.0 / 540.0) * PI.sqrt();
+    let e = 3.6 / PI.sqrt() + (529.0 / 1080.0) * PI.sqrt();
     let mut l = [0.0; 9];
     l[1] = (3.0 * a / (2.0 * e)).sqrt();
 

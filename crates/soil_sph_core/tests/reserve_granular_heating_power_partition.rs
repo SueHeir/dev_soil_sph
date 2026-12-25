@@ -44,7 +44,7 @@ fn only_deviatoric_strain_produces_heat_with_dilation_and_spin() {
 
     // At phi = 1/2, g0 = 6 and e = 0.7, D' = diag(2, -1, -1) gives D':D' = 6.
     let sqrt_pi = std::f64::consts::PI.sqrt();
-    let eta = 0.25 * (2.04 / sqrt_pi + 10.0 * sqrt_pi * 5.08_f64.powi(2) / (96.0 * 5.1));
+    let eta = 0.25 * (2.04 / sqrt_pi + 10.0 * sqrt_pi * 5.08_f64.powi(2) / (96.0 * 10.2));
     assert_close(kt_production_rate(rho, T, &l, &params), 8.0 * eta / rho);
 
     for i in [0, 4, 8] {

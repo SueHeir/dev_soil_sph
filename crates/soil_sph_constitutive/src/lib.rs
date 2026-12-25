@@ -462,10 +462,7 @@ pub fn kt_cooling_rate(rho: f64, t: f64, params: &MaterialParams) -> f64 {
     -a * t.powf(1.5)
 }
 
-/// Kinetic-theory shear viscosity `η_KT(ρ,T)` [Pa·s] (collisional + kinetic,
-/// Lun et al. 1984 / Gidaspow). Scales as `ρ_s d √T`; the collisional part `∝ Φ²
-/// g₀` dominates in the dense regime, the kinetic part `∝ 1/(Φ g₀)` in the dilute
-/// limit. Zero at `T = 0`. The KT *deviatoric* stress is `τ_KT = 2 η_KT D'`.
+/// Gidaspow (1994) shear viscosity `η_KT` \[Pa·s\] in `τ_KT = 2 η_KT D'`, independent of `Φ` as `Φ → 0`.
 pub fn kt_shear_viscosity(rho: f64, t: f64, params: &MaterialParams) -> f64 {
     if t <= 0.0 {
         return 0.0;
@@ -481,16 +478,11 @@ pub fn kt_shear_viscosity(rho: f64, t: f64, params: &MaterialParams) -> f64 {
     // Kinetic (dilute) part.
     let bracket = 1.0 + 0.8 * g0 * phi * (1.0 + e);
     let eta_kin =
-        (10.0 * rs * d * sqrt_pi * sqrt_t) / (96.0 * phi * (1.0 + e) * g0) * bracket * bracket;
+        (10.0 * rs * d * sqrt_pi * sqrt_t) / (96.0 * (1.0 + e) * g0) * bracket * bracket;
     eta_coll + eta_kin
 }
 
-/// Kinetic-theory granular conductivity `κ(ρ,T)` [Pa·s] for the fluctuation-energy
-/// flux `q = −κ ∇T` (Lun et al. / Gidaspow, collisional + kinetic). Same
-/// dimensional structure as `η_KT` (`∝ ρ_s d √T`). Zero at `T = 0`. The energy
-/// balance's conduction term is `∇·(κ∇T)`; its `dT/dt` contribution is
-/// `(2/3ρ)∇·(κ∇T)`. The *value* is the KT closure (recalibrate the dense regime
-/// from the inhomogeneous DEM conductivity rig); the *operator* is an SPH Laplacian.
+/// Gidaspow (1994) conductivity `κ` \[Pa·s\] of the fluctuation-energy flux `q = −κ ∇T`, with `dT/dt = (2/3ρ) ∇·(κ∇T)`.
 pub fn kt_conductivity(rho: f64, t: f64, params: &MaterialParams) -> f64 {
     if t <= 0.0 {
         return 0.0;
@@ -506,7 +498,7 @@ pub fn kt_conductivity(rho: f64, t: f64, params: &MaterialParams) -> f64 {
     // Kinetic (dilute) part.
     let bracket = 1.0 + 1.2 * g0 * phi * (1.0 + e); // 6/5 = 1.2
     let k_kin =
-        (75.0 * rs * d * sqrt_pi * sqrt_t) / (384.0 * (1.0 + e) * g0) * bracket * bracket;
+        (150.0 * rs * d * sqrt_pi * sqrt_t) / (384.0 * (1.0 + e) * g0) * bracket * bracket;
     k_coll + k_kin
 }
 

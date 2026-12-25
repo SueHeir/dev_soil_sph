@@ -35,7 +35,8 @@
 //!   (`DELTA_SPH = 0.05`) to suppress acoustic pressure noise without acting
 //!   across under-supported free surfaces. In the dilute ballistic regime
 //!   (`Kn = λ / h ≥ kn_cutoff` or `ρ ≤ ρ_min`), continuum kinetic theory is
-//!   disabled (`T_g = 0`) to prevent unphysical `1/Φ²` production runaway.
+//!   disabled (`T_g = 0`) because its gradient expansion needs `λ < h`; shear
+//!   production per unit mass, `∝ η_KT/ρ`, would still grow as `1/Φ` there.
 //! - **Boundary treatment:** both static frozen boundaries (`is_boundary == 1.0`)
 //!   and driven / 6-DOF moving rigid boundaries (`is_boundary == 2.0`) use Adami
 //!   et al. (2012) Eq. (27) generalized hydrostatic extrapolation with boundary

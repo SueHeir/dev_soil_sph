@@ -15,7 +15,7 @@ fn material() -> MaterialParams {
 fn transverse_mode_decays_relative_to_thermal_speed() {
     let p = material();
     let rho = 1.0;
-    let k = 0.24;
+    let k = 0.48;
     let steps = 2048;
     let dt = (2.0 / 0.3014888087083321) / f64::from(steps);
     let rates = |temp: f64, u: f64| {
@@ -37,7 +37,7 @@ fn transverse_mode_decays_relative_to_thermal_speed() {
     }
 
     assert!((temp - 0.25).abs() <= 2e-11, "T = {temp}");
-    assert!((u - 0.3899984379495846).abs() <= 2e-11, "u = {u}");
+    assert!((u - 0.36465199712464513).abs() <= 2e-11, "u = {u}");
     let scaled = u / temp.sqrt();
     assert!(scaled.is_finite() && scaled < 1.0, "u/sqrt(T) = {scaled}");
 }
@@ -59,7 +59,7 @@ fn isobaric_temperature_mode_has_neutral_wavenumber() {
         assert!(value.is_finite(), "residual at k = {k}: {value}");
         value
     };
-    let (mut lo, mut hi) = (0.24, 0.3);
+    let (mut lo, mut hi) = (0.15, 0.3);
     assert!(residual(lo) > 0.0);
     assert!(residual(hi) < 0.0);
     for _ in 0..48 {
@@ -72,7 +72,7 @@ fn isobaric_temperature_mode_has_neutral_wavenumber() {
     }
     let root = (lo + hi) / 2.0;
     assert!(
-        root.is_finite() && (root - 0.2534421171904092).abs() <= 2e-9,
+        root.is_finite() && (root - 0.19492286119473773).abs() <= 2e-9,
         "k = {root}"
     );
 }

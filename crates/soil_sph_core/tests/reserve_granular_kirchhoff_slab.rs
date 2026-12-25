@@ -28,7 +28,7 @@ fn check_flux(x: f64, actual: f64, expected: f64) {
 #[test]
 fn elastic_linear_u_has_constant_flux() {
     let mat = material(1.0);
-    let k = 6.0 / PI.sqrt() + 75.0 * PI.sqrt() * 8.2_f64.powi(2) / (384.0 * 12.0);
+    let k = 6.0 / PI.sqrt() + 150.0 * PI.sqrt() * 8.2_f64.powi(2) / (384.0 * 12.0);
 
     for x in [0.0, 0.25, 0.5, 0.75, 1.0] {
         check_flux(x, flux(1.0 + 7.0 * x, 7.0, &mat), -14.0 * k / 3.0);
@@ -39,7 +39,7 @@ fn elastic_linear_u_has_constant_flux() {
 fn inelastic_cosh_u_flux_change_balances_cooling() {
     const PANELS: i32 = 512;
     let mat = material(0.0);
-    let k = 3.0 / PI.sqrt() + 75.0 * PI.sqrt() * 4.6_f64.powi(2) / (384.0 * 6.0);
+    let k = 3.0 / PI.sqrt() + 150.0 * PI.sqrt() * 4.6_f64.powi(2) / (384.0 * 6.0);
     let a = 48.0 / PI.sqrt();
     let lambda = (9.0 * a / (4.0 * k)).sqrt();
     let u = |x: f64| (lambda * x).cosh();
