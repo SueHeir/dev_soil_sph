@@ -41,7 +41,7 @@ fn absorbing_shell_mass_inner_probability_and_mean_exit_time() {
 
 #[test]
 fn discounted_outer_exit_probability() {
-    for (k, expected) in [(1.0_f64, 0.28622942211016748), (3.0, 0.12023000564387166)] {
+    for (k, expected) in [(1.0_f64, 0.286_229_422_110_167_5), (3.0, 0.12023000564387166)] {
         let outer = |r: f64| 2.0 * (k * (r - 1.0)).sinh() / (r * k.sinh());
         assert_close(outer(1.0), 0.0);
         assert_close(outer(2.0), 1.0);

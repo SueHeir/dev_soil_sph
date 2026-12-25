@@ -24,7 +24,7 @@ fn check(t: f64, actual: f64, expected: f64) {
 
 #[test]
 fn center_temperature() {
-    for (t, expected) in [(0.125, 0.16310477841884972), (0.5, 0.04418757622437477)] {
+    for (t, expected) in [(0.125, 0.163_104_778_418_849_7), (0.5, 0.04418757622437477)] {
         let g = (4.0 * PI * t).powf(-1.5);
         let integral =
             simpson_on_support(|r| r * r * Kernel::Dim3.w(r, 1.0) * (-r * r / (4.0 * t)).exp());
@@ -35,7 +35,7 @@ fn center_temperature() {
 #[test]
 fn outward_conductive_power() {
     const R: f64 = 1.5;
-    for (t, expected) in [(0.125, 1.6273801614365711), (0.5, 0.6092777920244969)] {
+    for (t, expected) in [(0.125, 1.627_380_161_436_571), (0.5, 0.609_277_792_024_497)] {
         let g = (4.0 * PI * t).powf(-1.5);
         let integral = simpson_on_support(|r| {
             let a = R * r / (2.0 * t);

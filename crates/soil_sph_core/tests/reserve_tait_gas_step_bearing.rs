@@ -58,7 +58,7 @@ fn rayleigh_step_pressure_and_excess_load() {
         }
         check("segment end pressure", p, expected);
     }
-    check("total excess load", load, 0.35240276029441753);
+    check("total excess load", load, 0.352_402_760_294_417_5);
 }
 
 #[test]

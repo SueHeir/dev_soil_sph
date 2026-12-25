@@ -47,7 +47,7 @@ pub struct NewtonianFluidParams {
     /// Marrone et al. (2011) δ-SPH density-diffusion coefficient `δ`
     /// (typically `0.1`; `0.0` disables density diffusion).
     pub delta_sph: f64,
-    /// Optional constant background pressure `p_b` [Pa] (default `0.0` for
+    /// Optional constant background pressure `p_b` \[Pa\] (default `0.0` for
     /// free-surface flows; positive for confined internal flows such as
     /// Couette/Poiseuille to suppress tensile clumping).
     pub p_background: f64,
@@ -78,7 +78,7 @@ impl NewtonianFluidParams {
         }
     }
 
-    /// Tait reference pressure modulus `B = ρ_0 c_0² / γ` [Pa].
+    /// Tait reference pressure modulus `B = ρ_0 c_0² / γ` \[Pa\].
     #[inline]
     pub fn tait_b(&self) -> f64 {
         self.rho_0 * self.c_0 * self.c_0 / self.gamma
@@ -97,7 +97,7 @@ impl NewtonianFluidParams {
         self.c_0 * ratio.powf(0.5 * (self.gamma - 1.0))
     }
 
-    /// Standard explicit WCSPH timestep bound [s]:
+    /// Standard explicit WCSPH timestep bound \[s\]:
     /// `min(0.25 h / c_0, 0.125 h² / ν, 0.25 √(h / |g|))`.
     #[inline]
     pub fn cfl_dt(&self, h: f64, g_mag: f64) -> f64 {
@@ -213,7 +213,7 @@ pub fn marrone_delta_sph_drho_dt(
     params.delta_sph * h * params.c_0 * vol_j * psi_dot_gw
 }
 
-/// Pairwise Morris, Fox & Zhu (1997) laminar viscous force `F_ij^visc` [N]
+/// Pairwise Morris, Fox & Zhu (1997) laminar viscous force `F_ij^visc` \[N\]
 /// exerted on particle `i` by neighbor `j`:
 ///
 /// ```text
@@ -287,7 +287,7 @@ impl ConstitutiveModel {
         }
     }
 
-    /// Equation-of-state pressure `p(ρ)` [Pa] (compression-positive).
+    /// Equation-of-state pressure `p(ρ)` \[Pa\] (compression-positive).
     #[inline]
     pub fn eos_pressure(&self, rho: f64) -> f64 {
         match self {
@@ -482,7 +482,7 @@ mod fleet_regression {
         let mut fluid = NewtonianFluidParams::water(20.0);
         fluid.gamma = 1.0 + 1.0 / 68_719_476_736.0;
         // 70-digit decimal evaluation of 1000 * (1 + 1/(200 * 2^36))^(2^36).
-        let expected = 1005.012_520_859_400_9;
+        let expected = 1_005.012_520_859_400_9;
         let rho = tait_hydrostatic_density(0.2, 10.0, &fluid);
         assert!((rho - expected).abs() < 1e-12, "rho={rho}, expected={expected}");
     }
@@ -502,7 +502,7 @@ mod fleet_regression {
         fluid.gamma = 1.0 + 1.0e-12;
         // First f64 above the cutoff: x ≈ 2.45e-17, so 1 + x rounds to 1.
         // Direct Tait power evaluated at 70 decimal digits with the f64 inputs.
-        let expected = 1000.024_525_300_740_3;
+        let expected = 1_000.024_525_300_740_3;
         let rho = tait_hydrostatic_density(0.001, 9.81, &fluid);
         assert!((rho - expected).abs() < 1e-12, "rho={rho}, expected={expected}");
     }
@@ -511,7 +511,7 @@ mod fleet_regression {
     fn hydrostatic_density_default_water_matches_sixth_root() {
         let water = NewtonianFluidParams::water(20.0);
         // 1000 * (1 + 6 * 9.81 * 0.2 / 400)^(1/6), evaluated at 70 digits.
-        let expected = 1004.845_912_137_932_3;
+        let expected = 1_004.845_912_137_932_3;
         let rho = tait_hydrostatic_density(0.2, 9.81, &water);
         assert!((rho - expected).abs() < 1e-12, "rho={rho}, expected={expected}");
     }

@@ -54,7 +54,7 @@ fn survival_gives_dwass_customer_counts() {
         let expected = match n {
             2 => 0.099_627_455_178_746_58,
             5 => 0.021_763_376_709_961_395,
-            10 => 0.006_426_196_084_999_200,
+            10 => 0.006_426_196_084_999_2,
             16 => 0.002_584_097_950_673_107,
             _ => continue,
         };
@@ -82,7 +82,7 @@ fn density_gives_finite_busy_period_probability_and_slope() {
         }
     }
     let q = (lo + hi) / 2.0;
-    check(q, 0.634_683_266_712_015_0);
+    check(q, 0.634_683_266_712_015);
     check(
         simpson(|r| 4.0 * r * integrand(r, q)),
         0.736_025_407_047_638_4,
