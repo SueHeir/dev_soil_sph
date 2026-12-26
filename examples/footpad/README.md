@@ -37,7 +37,7 @@ Bekker/DIRT DEM exponent gate. The zero-gravity control uses the same geometry
 and material but disables gravity; it must be rejected by the same oracle.
 
 Measured 2026-12-26: `n = 0.921`, `R² = 0.978`, rise `1166.5 Pa` (PASS). Zero-gravity
-control: `n = 0.751`, `R² = 0.392`, rise `73.3 Pa` (rejected). The 2026-12-25 record was
+control: `n = 0.751`, `R² = 0.392`, rise `72.7 Pa` (rejected). The 2026-12-25 record was
 `n = 0.970`, `R² = 0.960`, rise `1016.0 Pa`; the plate now carries its own μ(I) stress.
 
 The pass is weak evidence. The fitted `n` depends on a single pressure sample at the seating
