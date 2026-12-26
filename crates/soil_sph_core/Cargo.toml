@@ -27,3 +27,8 @@ soil_sph_physics.workspace = true
 name = "mpi_narrow_ranks"
 harness = false
 required-features = ["mpi_backend"]
+
+[[test]]
+name = "mpi_floor_ranks"
+harness = false
+required-features = ["mpi_backend"]
