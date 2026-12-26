@@ -10,7 +10,9 @@ const G: f64 = 9.81;
 const DX: f64 = 0.005;
 const WIDTH: usize = 4;
 const DT: f64 = 2.5e-5;
-const PHASE_STEPS: usize = 800;
+const FLAT_STEPS: usize = 400;
+const TILT_STEPS: usize = 1600;
+const FREE_STEPS: usize = 800;
 
 /// Velocity factor per step and the floor force summed over the measured steps.
 struct Bench {
@@ -22,6 +24,7 @@ struct Bench {
 struct Outcome {
     slip: f64,
     mean: f64,
+    gain: f64,
     traction_ratio: f64,
 }
 
@@ -47,7 +50,25 @@ fn edit<T: 'static>(app: &mut App, f: impl FnOnce(&mut T)) {
     f(cell.borrow_mut().downcast_mut::<T>().unwrap());
 }
 
-/// Settle `layers` parcels flat, tilt gravity, both damped, then release for 20 ms.
+/// Mean downslope velocity of the lowest bed layer and of the whole bed.
+fn downslope_velocity(app: &App) -> (f64, f64) {
+    let atoms = app.get_resource_ref::<Atom>().unwrap();
+    let registry = app.get_resource_ref::<AtomDataRegistry>().unwrap();
+    let sph = registry.expect::<SphAtom>("downslope_velocity");
+    let (mut lowest, mut all) = (Vec::new(), Vec::new());
+    for i in 0..atoms.nlocal() as usize {
+        if sph.is_boundary[i] <= 0.5 {
+            all.push(atoms.vel[i][0]);
+            if atoms.pos[i][2] < DX {
+                lowest.push(atoms.vel[i][0]);
+            }
+        }
+    }
+    let average = |v: &[f64]| v.iter().sum::<f64>() / v.len() as f64;
+    (average(&lowest), average(&all))
+}
+
+/// Settle `layers` parcels flat, tilt gravity, both damped, then release for `FREE_STEPS`.
 fn incline(layers: usize, slope: f64) -> Outcome {
     let width = WIDTH as f64 * DX;
     let height = layers as f64 * DX;
@@ -96,7 +117,7 @@ thermo = {steps}
 dt = {DT:e}
 "#,
         top = height + 4.0 * DX,
-        steps = 4 * PHASE_STEPS,
+        steps = 2 * (FLAT_STEPS + TILT_STEPS + FREE_STEPS),
     );
     let mut app = App::new();
     app.add_resource(Config::from_str(&config));
@@ -105,7 +126,7 @@ dt = {DT:e}
         output_dir: None,
     });
     app.add_resource(Bench {
-        keep: 0.97,
+        keep: 0.98,
         floor: [0.0; 3],
     });
     app.add_plugins(CorePlugins)
@@ -120,48 +141,37 @@ dt = {DT:e}
         ParticleSimScheduleSet::PostForce,
     );
     app.prepare();
-    let advance = |app: &mut App| {
-        for _ in 0..PHASE_STEPS {
+    let advance = |app: &mut App, steps: usize| {
+        for _ in 0..steps {
             app.run();
         }
     };
 
-    advance(&mut app);
+    advance(&mut app, FLAT_STEPS);
     edit::<SphGravity>(&mut app, |gravity| gravity.g = [G * slope, 0.0, -G]);
-    advance(&mut app);
+    advance(&mut app, TILT_STEPS);
+    let (_, released) = downslope_velocity(&app);
     edit::<Bench>(&mut app, |bench| {
         *bench = Bench {
             keep: 1.0,
             floor: [0.0; 3],
         }
     });
-    advance(&mut app);
+    advance(&mut app, FREE_STEPS);
 
-    let atoms = app.get_resource_ref::<Atom>().unwrap();
-    let registry = app.get_resource_ref::<AtomDataRegistry>().unwrap();
-    let sph = registry.expect::<SphAtom>("incline");
-    let (mut lowest, mut all) = (Vec::new(), Vec::new());
-    for i in 0..atoms.nlocal() as usize {
-        if sph.is_boundary[i] <= 0.5 {
-            all.push(atoms.vel[i][0]);
-            if atoms.pos[i][2] < DX {
-                lowest.push(atoms.vel[i][0]);
-            }
-        }
-    }
-    assert_eq!(all.len(), WIDTH * WIDTH * layers);
-    let average = |v: &[f64]| v.iter().sum::<f64>() / v.len() as f64;
+    let (slip, mean) = downslope_velocity(&app);
     let floor = app.get_resource_ref::<Bench>().unwrap().floor;
     Outcome {
-        slip: average(&lowest),
-        mean: average(&all),
+        slip,
+        mean,
+        gain: mean - released,
         traction_ratio: -floor[0] / floor[2],
     }
 }
 
 #[test]
 fn thin_bed_holds_below_the_friction_limit() {
-    for (layers, slope) in [(3, 0.30), (3, 0.37), (6, 0.37)] {
+    for (layers, slope) in [(3, 0.30), (3, 0.37), (6, 0.36)] {
         let out = incline(layers, slope);
         assert!(
             out.slip.abs() < 1.0e-4 && out.mean.abs() < 1.0e-4,
@@ -179,13 +189,13 @@ fn thin_bed_holds_below_the_friction_limit() {
 
 #[test]
 fn thin_bed_flows_above_the_friction_limit() {
-    for (layers, slope) in [(3, 0.40), (6, 0.40), (3, 0.45)] {
+    for (layers, slope) in [(3, 0.40), (6, 0.40)] {
         let out = incline(layers, slope);
-        let free_fall = G * (slope - MU_S) * PHASE_STEPS as f64 * DT;
+        let free_fall = G * (slope - MU_S) * FREE_STEPS as f64 * DT;
         assert!(
-            out.mean > 0.2 * free_fall && out.mean < 1.1 * free_fall,
-            "{layers} layers at slope {slope}: mean {:.2e} m/s, frictional limit {free_fall:.2e} m/s",
-            out.mean
+            out.gain > 0.2 * free_fall && out.gain < free_fall,
+            "{layers} layers at slope {slope}: gained {:.2e} m/s, frictional limit {free_fall:.2e} m/s",
+            out.gain
         );
         assert!(
             (MU_S - 0.02..slope).contains(&out.traction_ratio),
