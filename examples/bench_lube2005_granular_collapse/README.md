@@ -36,7 +36,8 @@ python3 examples/bench_lube2005_granular_collapse/sweep.py
 
 **5/8 cases PASS** (`a = 1.5, 2.0, 3.0, 5.0` and the `a = 2.0` negative control).
 `a = 0.5` **FAILS** runout (`0.375 < 0.510`) at 6-layer vertical resolution (`H_0 = 24 mm`,
-`Δx = 4 mm`), `a = 1.0` **FAILS** runout (`0.958 < 1.020`; `0.990` at 3 mm), and `a = 7.0`
+`Δx = 4 mm`), `a = 1.0` **FAILS** runout (`0.958 < 1.020`; `0.990` at 3 mm and
+`1.396` at 2 mm, equal to the values with the averaged walls used until 2026-12-25), and `a = 7.0`
 **FAILS** duration (`6.433 < 6.548`).
 
 These values follow the granular wall update, which lets the floor supply its full friction.

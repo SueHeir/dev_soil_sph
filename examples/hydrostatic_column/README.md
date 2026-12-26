@@ -34,3 +34,8 @@ Latest measured result (2026-12-26, `x86_64` Linux): `dp/dz = -14651.2 Pa/m` vs
 carried their own stress; regression floor `>= 0.9800`), `p_min = 43.81 Pa`
 (`p in [43.81, 704.65] Pa`) against the `-3.31 Pa` limit, density spread `0.018%` against the
 `2%` limit, max fluid speed `3.440e-3 m/s`. Exit 0 = PASS, nonzero = FAIL.
+
+The gradient result is weak evidence: it is one sample of a column that still bounces. The same
+run gives `0.77` at step 3900 and `0.48` at step 4100. A column started out of balance also
+rings longer with the present walls (`0.45 mm/s` rms at 0.6 s, `0.004 mm/s` before). See
+[`../VALIDATION.md`](../VALIDATION.md), section 1.

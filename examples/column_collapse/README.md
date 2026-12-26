@@ -37,11 +37,13 @@ first, third and fourth were PASS (`0.73`, `2.50`, `4.10`). `a=6` run-out is `7.
 `7.90` FAIL. In the `a=2` resolution study `config_b` still **FAILS** (3.3 mm, `2.10 < 2.40`).
 No band is changed.
 
-Walls now supply their full friction, so coarse, thin deposits stop earlier, each by about
-one profile bin. Finer spacing moves the run-out more: at 3.3 mm `a=0.5` gives `0.63`, and at
-2.5 mm it is `1.55` (`a=1`), `3.10`
-(`a=2`) and `4.90` (`a=3`, above the band). [`../VALIDATION.md`](../VALIDATION.md), section 4,
-has the comparison and the base friction of the reference experiments.
+Walls now supply their full friction, so coarse, thin deposits stop earlier, each by about one
+profile bin. Finer spacing moves the run-out more: `a=0.5` gives `0.63` at 3.3 mm, and at 2.5 mm
+`a=1`, `2` and `3` give `1.55`, `3.10` and `4.90`. The averaged walls used until 2026-12-25 gave
+`1.75`, `3.30` and `5.10` there, so `a=3` ends above the band with either. Compared with columns
+on a bed of real parcels, the present floor spreads the deposit 0 to 6 % too far and the
+averaged one 7 to 17 %. [`../VALIDATION.md`](../VALIDATION.md), section 4, has the tables and the
+base friction of the reference experiments.
 
 At `a=6` the verdict is within the scatter of the case: seed temperatures changed by up to
 1 % moved the run-out between `7.10` and `7.90` before this change.
