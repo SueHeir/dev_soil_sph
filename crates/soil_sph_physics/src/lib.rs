@@ -41,7 +41,7 @@
 //!   and driven / 6-DOF moving rigid boundaries (`is_boundary == 2.0`) use Adami
 //!   et al. (2012) Eq. (27) generalized hydrostatic extrapolation with boundary
 //!   acceleration `a_w`: `p_w = max(0, Σ_f (p_f + ρ_f (g − a_w)·r_wf) W_wf / Σ_f W_wf)`.
-//!   The shear traction on granular walls follows the μ(I) return map at `p_w`; a wall with
+//!   Granular walls carry their own deviatoric stress from the μ(I) return map at `p_w`; one with
 //!   `wall_friction = μ_w` also limits it to `μ_w` times the normal pressure.
 //! - **6-DOF rigid-body coupling:** [`SphRigidBodyPlugin`] integrates arbitrary
 //!   3×3-inertia rigid bodies with unit quaternions, couples hydrodynamic/granular
@@ -129,6 +129,15 @@ fn add_shear_traction(stress: &mut [f64; 6], t: &[f64; 3], n: &[f64; 3]) {
     stress[3] += t[0] * n[1] + n[0] * t[1];
     stress[4] += t[0] * n[2] + n[0] * t[2];
     stress[5] += t[1] * n[2] + n[1] * t[2];
+}
+
+/// Wall velocity gradient with the strain rate doubled and the spin kept.
+///
+/// Only the bed side of a wall parcel's kernel moves relative to it. The no-slip image
+/// velocity `2 v_w − v_f` supplies the missing side, which doubles the strain rate.
+#[inline]
+fn no_slip_wall_gradient(l: &[f64; 9]) -> [f64; 9] {
+    std::array::from_fn(|k| l[k] + 0.5 * (l[k] + l[(k % 3) * 3 + k / 3]))
 }
 
 /// Limit the shear traction on the plane with unit normal `n` to `mu_w` times its normal pressure.
@@ -666,10 +675,9 @@ pub fn sph_constitutive_update(
 /// neighboring fluid particles with the hydrostatic + wall-acceleration
 /// correction
 /// `p_w = max(0, [Σ_f (p_f + ρ_f (g − a_w)·(x_w − x_f)) W_wf] / Σ_f W_wf)`,
-/// invert the EOS for `ρ_w`, and mirror the fluid deviatoric stress onto the wall.
-/// For granular walls the shear traction on the wall plane (normal `Σ_f ∇W_wf`) comes
-/// instead from the μ(I) return map at `p_w`, driven by the wall's velocity gradient,
-/// because the mirrored traction is limited by the lower pressure of the bed above.
+/// invert the EOS for `ρ_w`, and evolve the whole deviatoric stress of a granular wall with
+/// the μ(I) return map at `p_w` from its own no-slip velocity gradient. Copying part of that
+/// stress from the bed while the rest is the wall's own feeds energy into a bed at rest.
 /// Allocation-free SoA gather over `neighbor.pairs(nlocal)`.
 pub fn sph_boundary_extrapolate(
     atoms: Res<Atom>,
@@ -687,8 +695,6 @@ pub fn sph_boundary_extrapolate(
     let mut w_comp = 0.0f64;
     let mut p_sum = 0.0f64;
     let mut p_comp = 0.0f64;
-    let mut s_sum = [0.0f64; 6];
-    let mut s_comp = [0.0f64; 6];
     let mut v_sum = [0.0f64; 3];
     let mut v_comp = [0.0f64; 3];
     let mut n_sum = [0.0f64; 3];
@@ -702,9 +708,6 @@ pub fn sph_boundary_extrapolate(
             if let Some(prev) = cur_i {
                 sph.bnd_w_sum[prev] += w_sum + w_comp;
                 sph.bnd_p_num[prev] += p_sum + p_comp;
-                for k in 0..6 {
-                    sph.bnd_s_num[prev][k] += s_sum[k] + s_comp[k];
-                }
                 for d in 0..3 {
                     sph.bnd_v_num[prev][d] += v_sum[d] + v_comp[d];
                     sph.bnd_n_num[prev][d] += n_sum[d] + n_comp[d];
@@ -715,8 +718,6 @@ pub fn sph_boundary_extrapolate(
             w_comp = 0.0;
             p_sum = 0.0;
             p_comp = 0.0;
-            s_sum = [0.0; 6];
-            s_comp = [0.0; 6];
             v_sum = [0.0; 3];
             v_comp = [0.0; 3];
             n_sum = [0.0; 3];
@@ -741,10 +742,6 @@ pub fn sph_boundary_extrapolate(
             &mut p_comp,
             (sph.pressure[j] + sph.density[j] * geff_dot_r) * w,
         );
-        let sj = sph.dev_stress[j];
-        for k in 0..6 {
-            neumaier_add(&mut s_sum[k], &mut s_comp[k], sj[k] * w);
-        }
         let vj = atoms.vel[j];
         let gradw = KERNEL.grad_w(dx, sph.h[i]);
         for d in 0..3 {
@@ -755,9 +752,6 @@ pub fn sph_boundary_extrapolate(
     if let Some(prev) = cur_i {
         sph.bnd_w_sum[prev] += w_sum + w_comp;
         sph.bnd_p_num[prev] += p_sum + p_comp;
-        for k in 0..6 {
-            sph.bnd_s_num[prev][k] += s_sum[k] + s_comp[k];
-        }
         for d in 0..3 {
             sph.bnd_v_num[prev][d] += v_sum[d] + v_comp[d];
             sph.bnd_n_num[prev][d] += n_sum[d] + n_comp[d];
@@ -776,20 +770,11 @@ pub fn sph_boundary_extrapolate(
                     let rho_w = mat.rho_c * (1.0 + p_w / mat.k_bulk);
                     sph.density[i] = rho_w;
                     sph.pressure[i] = p_w;
-                    let inv_w = 1.0 / w_sum;
+                    let l_w = no_slip_wall_gradient(&sph.velgrad[i]);
                     let s_n = sph.dev_stress_elastic[i];
-                    let own =
-                        update_stress(&s_n, &sph.velgrad[i], rho_w, atoms.dt, mat).dev_stress;
-                    let mut s_w: [f64; 6] =
-                        std::array::from_fn(|k| sph.bnd_s_num[i][k] * inv_w);
-                    if let Some(n) = unit(&sph.bnd_n_num[i]) {
-                        let (t_own, t_mean) =
-                            (shear_traction(&own, &n), shear_traction(&s_w, &n));
-                        let change = std::array::from_fn(|d| t_own[d] - t_mean[d]);
-                        add_shear_traction(&mut s_w, &change, &n);
-                    }
+                    let s_w = update_stress(&s_n, &l_w, rho_w, atoms.dt, mat).dev_stress;
                     sph.dev_stress[i] = s_w;
-                    sph.dev_stress_elastic[i] = own;
+                    sph.dev_stress_elastic[i] = s_w;
                 } else {
                     sph.density[i] = mat.rho_c;
                     sph.pressure[i] = 0.0;
@@ -1234,6 +1219,19 @@ mod tests {
     }
 
     #[test]
+    fn no_slip_wall_gradient_doubles_strain_and_keeps_spin() {
+        let l = [1.0, 2.0, -3.0, 4.0, -5.0, 6.0, 0.5, -7.0, 8.0];
+        let wall = no_slip_wall_gradient(&l);
+        for a in 0..3 {
+            for b in 0..3 {
+                let part = |m: &[f64; 9], sign: f64| 0.5 * (m[a * 3 + b] + sign * m[b * 3 + a]);
+                assert_eq!(part(&wall, 1.0), 2.0 * part(&l, 1.0));
+                assert_eq!(part(&wall, -1.0), part(&l, -1.0));
+            }
+        }
+    }
+
+    #[test]
     fn invert_3x3_exact_and_singular_guard() {
         let m = [2.0, 0.5, 0.0, 0.5, 1.5, 0.25, 0.0, 0.25, 1.0];
         let inv = invert_3x3(&m).expect("well-conditioned SPD matrix must invert");
@@ -1483,12 +1481,12 @@ mod tests {
             sph.density[1],
             expect_rho
         );
-        // The wall normal is z: xz and yz come from the wall, the rest from the fluid.
-        let own = update_stress(&[0.0; 6], &l_w, expect_rho, 1.0e-5, &mat).dev_stress;
+        // The wall carries its own stress at p_w; nothing is copied from the fluid stress s_f.
+        let gradient = no_slip_wall_gradient(&l_w);
+        let own = update_stress(&[0.0; 6], &gradient, expect_rho, 1.0e-5, &mat).dev_stress;
         assert!(own[4] > 0.9 * mat.mu_s * expect_p);
-        let expect_s = [s_f[0], s_f[1], s_f[2], s_f[3], own[4], own[5]];
         for k in 0..6 {
-            assert!((sph.dev_stress[1][k] - expect_s[k]).abs() < 1e-9);
+            assert!((sph.dev_stress[1][k] - own[k]).abs() < 1e-9);
             assert!((sph.dev_stress_elastic[1][k] - own[k]).abs() < 1e-9);
         }
     }

@@ -122,10 +122,6 @@ pub struct SphAtom {
     /// `Σ_f (p_f + ρ_f g·r_wf) W_wf`; reset each step.
     #[zero]
     pub bnd_p_num: Vec<f64>,
-    /// Adami boundary-extrapolation scratch: mirrored deviatoric stress numerator
-    /// `Σ_f s_f W_wf`; reset each step.
-    #[zero]
-    pub bnd_s_num: Vec<[f64; 6]>,
     /// Adami et al. (2012) Eq. (22) boundary-extrapolation scratch: fluid
     /// velocity numerator `Σ_f v_f W_wf` for no-slip dummy-velocity computation;
     /// reset each step.
@@ -196,7 +192,6 @@ impl SphAtom {
             rigid_body_offset: Vec::new(),
             bnd_w_sum: Vec::new(),
             bnd_p_num: Vec::new(),
-            bnd_s_num: Vec::new(),
             bnd_v_num: Vec::new(),
             bnd_n_num: Vec::new(),
             wall_friction: Vec::new(),

@@ -105,7 +105,6 @@ fn insert_particle(
     sph.rigid_body_offset[i] = [0.0; 3];
     sph.bnd_w_sum[i] = 0.0;
     sph.bnd_p_num[i] = 0.0;
-    sph.bnd_s_num[i] = [0.0; 6];
     sph.bnd_v_num[i] = [0.0; 3];
     sph.bnd_n_num[i] = [0.0; 3];
     sph.wall_friction[i] = wall_friction;
