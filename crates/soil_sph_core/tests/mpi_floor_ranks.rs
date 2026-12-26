@@ -1,7 +1,7 @@
-//! Flat and tilted beds on rough and smooth floors must give the one-rank result on 2 and 4 ranks.
+//! Resting, flowing and rank-crossing beds must give the one-rank result on 2 and 4 ranks.
 
 use soil_sph_core::prelude::*;
-use std::collections::BTreeMap;
+use std::collections::{BTreeMap, HashSet};
 use std::path::{Path, PathBuf};
 use std::process::Command;
 
@@ -10,13 +10,48 @@ type State = BTreeMap<u32, Vec<f64>>;
 
 const STEPS: usize = 300;
 const REL_TOL: f64 = 1e-9;
-const CASES: [(&str, f64, &str); 3] = [
-    ("flat", 0.0, ""),
-    ("rough", 0.40, ""),
-    ("smooth", 0.30, "wall_friction = 0.25"),
+
+/// Name, slope, floor option and launch speed of a bed.
+struct Case {
+    name: &'static str,
+    slope: f64,
+    floor: &'static str,
+    launch: f64,
+}
+
+const CASES: [Case; 4] = [
+    case("flat", 0.0, "", 0.0),
+    case("rough", 0.40, "", 0.0),
+    case("smooth", 0.30, "wall_friction = 0.25", 0.0),
+    // 7.5 mm of travel carries whole parcel columns across every rank border.
+    case("crossing", 0.0, "", 1.0),
 ];
 
-fn config(ranks: &str, slope: f64, wall: &str) -> String {
+const fn case(name: &'static str, slope: f64, floor: &'static str, launch: f64) -> Case {
+    Case {
+        name,
+        slope,
+        floor,
+        launch,
+    }
+}
+
+/// Parcels that arrived from another rank since the start of the run.
+#[derive(Default)]
+struct Arrivals {
+    owned: HashSet<u32>,
+    count: usize,
+}
+
+fn count_arrivals(atoms: Res<Atom>, mut arrivals: ResMut<Arrivals>) {
+    let owned: HashSet<u32> = atoms.tag[..atoms.nlocal() as usize].iter().copied().collect();
+    if !arrivals.owned.is_empty() {
+        arrivals.count += owned.difference(&arrivals.owned).count();
+    }
+    arrivals.owned = owned;
+}
+
+fn config(ranks: &str, case: &Case) -> String {
     format!(
         r#"
 [comm]
@@ -56,26 +91,29 @@ region_min = [0.0, 0.0, -0.015]
 region_max = [0.08, 0.02, 0.0]
 spacing = 0.005
 frozen = true
-{wall}
+{floor}
 [[sph.insert]]
 material = "glass"
 region_min = [0.0, 0.0, 0.0]
 region_max = [0.08, 0.02, 0.02]
 spacing = 0.005
 initial_temperature = 1.0e-5
+velocity = [{launch:?}, 0.0, 0.0]
 [[run]]
 steps = {STEPS}
 thermo = {STEPS}
 dt = 2.5e-5
 "#,
-        gx = 9.81 * slope
+        gx = 9.81 * case.slope,
+        floor = case.floor,
+        launch = case.launch,
     )
 }
 
-fn run_rank(ranks: &str, case: &str, out: &str) {
-    let (_, slope, wall) = CASES.iter().find(|c| c.0 == case).unwrap();
+fn run_rank(ranks: &str, name: &str, out: &str) {
+    let case = CASES.iter().find(|c| c.name == name).unwrap();
     let mut app = App::new();
-    app.add_resource(Config::from_str(&config(ranks, *slope, wall)));
+    app.add_resource(Config::from_str(&config(ranks, case)));
     app.add_resource(Input {
         filename: String::new(),
         output_dir: Some(out.into()),
@@ -83,13 +121,15 @@ fn run_rank(ranks: &str, case: &str, out: &str) {
     app.add_plugins(CorePlugins)
         .add_plugins(SphDefaultPlugins)
         .add_plugins(SphGravityPlugin);
+    app.add_resource(Arrivals::default());
+    app.add_update_system(count_arrivals, ParticleSimScheduleSet::PostForce);
     app.start();
 
     let atoms = app.get_resource_ref::<Atom>().unwrap();
     let registry = app.get_resource_ref::<AtomDataRegistry>().unwrap();
     let sph = registry.expect::<SphAtom>("mpi_floor_ranks");
     let rank = app.get_resource_ref::<CommResource>().unwrap().rank();
-    let mut text = String::new();
+    let mut text = format!("{}\n", app.get_resource_ref::<Arrivals>().unwrap().count);
     for i in 0..atoms.nlocal() as usize {
         text += &format!("{} {:e}", atoms.tag[i], sph.density[i]);
         let vectors = atoms.pos[i]
@@ -104,7 +144,8 @@ fn run_rank(ranks: &str, case: &str, out: &str) {
     std::fs::write(Path::new(out).join(format!("rank_{rank}.txt")), text).unwrap();
 }
 
-fn launch(ranks: usize, case: &str) -> State {
+/// Final state and number of rank changes of `case` on `ranks` ranks.
+fn launch(ranks: usize, case: &str) -> (State, usize) {
     let out = PathBuf::from(env!("CARGO_TARGET_TMPDIR")).join(format!(
         "mpi_floor_ranks_{}_{ranks}_{case}",
         std::process::id()
@@ -124,9 +165,12 @@ fn launch(ranks: usize, case: &str) -> State {
         String::from_utf8_lossy(&result.stderr)
     );
     let mut state = State::new();
+    let mut arrivals = 0;
     for rank in 0..ranks {
         let text = std::fs::read_to_string(out.join(format!("rank_{rank}.txt"))).unwrap();
-        for line in text.lines() {
+        let mut lines = text.lines();
+        arrivals += lines.next().unwrap().parse::<usize>().unwrap();
+        for line in lines {
             let mut fields = line.split(' ');
             let tag = fields.next().unwrap().parse().unwrap();
             let values = fields.map(|x| x.parse().unwrap()).collect();
@@ -135,7 +179,7 @@ fn launch(ranks: usize, case: &str) -> State {
     }
     std::fs::remove_dir_all(&out).unwrap();
     assert_eq!(state.len(), 16 * 4 * 7, "{case}, {ranks} ranks: particles");
-    state
+    (state, arrivals)
 }
 
 /// Largest difference of any field, relative to the largest value of that kind of field.
@@ -162,13 +206,23 @@ fn main() {
         }
     }
     let mut failed = false;
-    for (case, slope, _) in CASES {
-        let serial = launch(1, case);
+    for case in &CASES {
+        let name = case.name;
+        let (serial, _) = launch(1, name);
         let speed = serial.values().fold(0.0f64, |m, v| m.max(v[4]));
-        assert!(slope == 0.0 || speed > 1.0e-3, "{case}: the bed did not move");
+        let still = case.slope == 0.0 && case.launch == 0.0;
+        assert!(still || speed > 1.0e-3, "{name}: the bed did not move");
         for ranks in [2, 4] {
-            let worst = worst_difference(&serial, &launch(ranks, case));
-            println!("{case}, {ranks} ranks: largest relative difference {worst:.1e}");
+            let (state, arrivals) = launch(ranks, name);
+            let worst = worst_difference(&serial, &state);
+            println!(
+                "{name}, {ranks} ranks: largest relative difference {worst:.1e}, \
+                 {arrivals} rank changes"
+            );
+            assert!(
+                case.launch == 0.0 || arrivals >= 16 * ranks,
+                "{name}: only {arrivals} parcels changed rank"
+            );
             failed |= worst > REL_TOL;
         }
     }
