@@ -131,6 +131,9 @@ pub struct SphAtom {
     /// reset each step.
     #[zero]
     pub bnd_v_num: Vec<[f64; 3]>,
+    /// Boundary-extrapolation scratch: wall normal direction `Σ_f ∇W_wf`; reset each step.
+    #[zero]
+    pub bnd_n_num: Vec<[f64; 3]>,
     /// Adami et al. (2012) Eq. (22) extrapolated no-slip dummy velocity
     /// `ṽ_w = 2 v_w − ⟨v_f⟩` for boundary particles, used by the Morris viscous
     /// force on fluid–boundary pairs. Forwarded to ghosts so multi-rank MPI
@@ -189,6 +192,7 @@ impl SphAtom {
             bnd_p_num: Vec::new(),
             bnd_s_num: Vec::new(),
             bnd_v_num: Vec::new(),
+            bnd_n_num: Vec::new(),
             bnd_visc_vel: Vec::new(),
             grad_rho: Vec::new(),
             grad_rho_next: Vec::new(),

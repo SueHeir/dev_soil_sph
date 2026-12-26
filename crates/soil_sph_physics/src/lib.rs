@@ -12,7 +12,7 @@
 //!         → sph_temperature_update(DT/Dt = P − Γ + (2/3ρ)∇·(κ∇T))
 //!         → sph_constitutive_update (p = EOS(ρ); two-branch μ(I) + KT stress; Adami static-wall extrapolation)
 //!         → forward_comm_borders   ★ push fresh ρ, p, σ, T, grad_rho_valid to ghosts
-//! Force  : sph_momentum           (gather: dv/dt = Σ mⱼ(σᵢ/ρᵢ² + σⱼ/ρⱼ² − Πᵢⱼ I)·∇W + boundary repulsion/friction)
+//! Force  : sph_momentum           (gather: dv/dt = Σ mⱼ(σᵢ/ρᵢ² + σⱼ/ρⱼ² − Πᵢⱼ I)·∇W + boundary repulsion)
 //! ```
 //!
 //! ## Discretization notes (SPH primer)
@@ -41,6 +41,7 @@
 //!   and driven / 6-DOF moving rigid boundaries (`is_boundary == 2.0`) use Adami
 //!   et al. (2012) Eq. (27) generalized hydrostatic extrapolation with boundary
 //!   acceleration `a_w`: `p_w = max(0, Σ_f (p_f + ρ_f (g − a_w)·r_wf) W_wf / Σ_f W_wf)`.
+//!   The shear traction on granular walls follows the μ(I) return map at `p_w`.
 //! - **6-DOF rigid-body coupling:** [`SphRigidBodyPlugin`] integrates arbitrary
 //!   3×3-inertia rigid bodies with unit quaternions, couples hydrodynamic/granular
 //!   reaction forces and torques from `is_boundary == 2.0` particles, and updates
@@ -66,7 +67,7 @@ use soil_sph_atom::{SphAtom, SphAtomPlugin, SphMaterialTable};
 use soil_sph_constitutive::{
     kt_conductivity, kt_cooling_rate, kt_production_rate, marrone_delta_sph_drho_dt,
     morris_viscous_force, pair_correlation, tait_density_from_pressure, tait_pressure,
-    two_branch_stress, ConstitutiveModel, MaterialParams,
+    two_branch_stress, update_stress, ConstitutiveModel, MaterialParams,
 };
 use soil_sph_kernel::Kernel;
 
@@ -101,6 +102,32 @@ fn sym3_mat_vec(a: &[f64; 6], g: &[f64; 3]) -> [f64; 3] {
         a[3] * g[0] + a[1] * g[1] + a[5] * g[2],
         a[4] * g[0] + a[5] * g[1] + a[2] * g[2],
     ]
+}
+
+/// Unit vector along `v`, or `None` for a zero vector.
+#[inline]
+fn unit(v: &[f64; 3]) -> Option<[f64; 3]> {
+    let norm = (v[0] * v[0] + v[1] * v[1] + v[2] * v[2]).sqrt();
+    (norm > 0.0).then(|| v.map(|c| c / norm))
+}
+
+/// Shear traction `σ·n − (n·σ·n) n` of a symmetric stress on the plane with unit normal `n`.
+#[inline]
+fn shear_traction(stress: &[f64; 6], n: &[f64; 3]) -> [f64; 3] {
+    let t = sym3_mat_vec(stress, n);
+    let normal = t[0] * n[0] + t[1] * n[1] + t[2] * n[2];
+    std::array::from_fn(|d| t[d] - normal * n[d])
+}
+
+/// Add the symmetric stress `t ⊗ n + n ⊗ t`, which changes the shear traction on plane `n` by `t`.
+#[inline]
+fn add_shear_traction(stress: &mut [f64; 6], t: &[f64; 3], n: &[f64; 3]) {
+    stress[0] += 2.0 * t[0] * n[0];
+    stress[1] += 2.0 * t[1] * n[1];
+    stress[2] += 2.0 * t[2] * n[2];
+    stress[3] += t[0] * n[1] + n[0] * t[1];
+    stress[4] += t[0] * n[2] + n[0] * t[2];
+    stress[5] += t[1] * n[2] + n[1] * t[2];
 }
 
 /// Neumaier compensated addition (`sum + comp` retains ~106 bits of mantissa),
@@ -624,9 +651,10 @@ pub fn sph_constitutive_update(
 /// neighboring fluid particles with the hydrostatic + wall-acceleration
 /// correction
 /// `p_w = max(0, [Σ_f (p_f + ρ_f (g − a_w)·(x_w − x_f)) W_wf] / Σ_f W_wf)`,
-/// invert the granular EOS to set `ρ_w = ρ_c (1 + p_w / K)`, and mirror the
-/// fluid deviatoric stress onto the wall so walls transmit physical pressure
-/// and shear without unphysical continuity-density spikes or voids.
+/// invert the EOS for `ρ_w`, and mirror the fluid deviatoric stress onto the wall.
+/// For granular walls the shear traction on the wall plane (normal `Σ_f ∇W_wf`) comes
+/// instead from the μ(I) return map at `p_w`, driven by the wall's velocity gradient,
+/// because the mirrored traction is limited by the lower pressure of the bed above.
 /// Allocation-free SoA gather over `neighbor.pairs(nlocal)`.
 pub fn sph_boundary_extrapolate(
     atoms: Res<Atom>,
@@ -648,6 +676,8 @@ pub fn sph_boundary_extrapolate(
     let mut s_comp = [0.0f64; 6];
     let mut v_sum = [0.0f64; 3];
     let mut v_comp = [0.0f64; 3];
+    let mut n_sum = [0.0f64; 3];
+    let mut n_comp = [0.0f64; 3];
 
     for (i, j) in neighbor.pairs(nlocal) {
         if !is_rigid_boundary(sph.is_boundary[i]) || is_rigid_boundary(sph.is_boundary[j]) {
@@ -662,6 +692,7 @@ pub fn sph_boundary_extrapolate(
                 }
                 for d in 0..3 {
                     sph.bnd_v_num[prev][d] += v_sum[d] + v_comp[d];
+                    sph.bnd_n_num[prev][d] += n_sum[d] + n_comp[d];
                 }
             }
             cur_i = Some(i);
@@ -673,6 +704,8 @@ pub fn sph_boundary_extrapolate(
             s_comp = [0.0; 6];
             v_sum = [0.0; 3];
             v_comp = [0.0; 3];
+            n_sum = [0.0; 3];
+            n_comp = [0.0; 3];
         }
         let dx = [
             atoms.pos[i][0] - atoms.pos[j][0],
@@ -698,8 +731,10 @@ pub fn sph_boundary_extrapolate(
             neumaier_add(&mut s_sum[k], &mut s_comp[k], sj[k] * w);
         }
         let vj = atoms.vel[j];
+        let gradw = KERNEL.grad_w(dx, sph.h[i]);
         for d in 0..3 {
             neumaier_add(&mut v_sum[d], &mut v_comp[d], vj[d] * w);
+            neumaier_add(&mut n_sum[d], &mut n_comp[d], gradw[d]);
         }
     }
     if let Some(prev) = cur_i {
@@ -710,6 +745,7 @@ pub fn sph_boundary_extrapolate(
         }
         for d in 0..3 {
             sph.bnd_v_num[prev][d] += v_sum[d] + v_comp[d];
+            sph.bnd_n_num[prev][d] += n_sum[d] + n_comp[d];
         }
     }
 
@@ -726,11 +762,24 @@ pub fn sph_boundary_extrapolate(
                     sph.density[i] = rho_w;
                     sph.pressure[i] = p_w;
                     let inv_w = 1.0 / w_sum;
-                    sph.dev_stress[i] = std::array::from_fn(|k| sph.bnd_s_num[i][k] * inv_w);
+                    let s_n = sph.dev_stress_elastic[i];
+                    let own =
+                        update_stress(&s_n, &sph.velgrad[i], rho_w, atoms.dt, mat).dev_stress;
+                    let mut s_w: [f64; 6] =
+                        std::array::from_fn(|k| sph.bnd_s_num[i][k] * inv_w);
+                    if let Some(n) = unit(&sph.bnd_n_num[i]) {
+                        let (t_own, t_mean) =
+                            (shear_traction(&own, &n), shear_traction(&s_w, &n));
+                        let change = std::array::from_fn(|d| t_own[d] - t_mean[d]);
+                        add_shear_traction(&mut s_w, &change, &n);
+                    }
+                    sph.dev_stress[i] = s_w;
+                    sph.dev_stress_elastic[i] = own;
                 } else {
                     sph.density[i] = mat.rho_c;
                     sph.pressure[i] = 0.0;
                     sph.dev_stress[i] = [0.0; 6];
+                    sph.dev_stress_elastic[i] = [0.0; 6];
                 }
                 sph.bnd_visc_vel[i] = sph.boundary_vel[i];
             }
@@ -758,9 +807,9 @@ pub fn sph_boundary_extrapolate(
                     sph.dev_stress[i] = [0.0; 6];
                     sph.bnd_visc_vel[i] = sph.boundary_vel[i];
                 }
+                sph.dev_stress_elastic[i] = [0.0; 6];
             }
         }
-        sph.dev_stress_elastic[i] = [0.0; 6];
     }
 }
 
@@ -853,48 +902,17 @@ pub fn sph_momentum(
                     neumaier_add(&mut f_sum[d], &mut f_comp[d], mi * mj * tg[d]);
                 }
 
-                // Static fluid-boundary contact: short-range non-penetration repulsion
-                // (for r < 0.769 h ≈ Δ) plus Coulomb basal friction.
+                // Short-range repulsion (r < 0.769 h ≈ Δ) keeps fluid out of static walls.
                 if (i_static_bnd && j_fluid) || (j_static_bnd && i_fluid) {
-                    let i_bnd = i_static_bnd;
-                    let r2 = dx[0] * dx[0] + dx[1] * dx[1] + dx[2] * dx[2];
-                    if r2 > 0.0 {
-                        let r = r2.sqrt();
-                        let inv_r = 1.0 / r;
-                        let nx = dx[0] * inv_r;
-                        let ny = dx[1] * inv_r;
-                        let nz = dx[2] * inv_r;
+                    let r = (dx[0] * dx[0] + dx[1] * dx[1] + dx[2] * dx[2]).sqrt();
+                    let r0 = 0.769 * h;
+                    if r > 0.0 && r < r0 {
                         let c_s = mat.sound_speed();
-                        let r0 = 0.769 * h;
-                        let f_n_rep = if r < r0 {
-                            let m_fluid = if i_bnd { mj } else { mi };
-                            let f = m_fluid * 0.1 * (c_s * c_s / h) * (1.0 - r / r0);
-                            neumaier_add(&mut f_sum[0], &mut f_comp[0], f * nx);
-                            neumaier_add(&mut f_sum[1], &mut f_comp[1], f * ny);
-                            neumaier_add(&mut f_sum[2], &mut f_comp[2], f * nz);
-                            f
-                        } else {
-                            0.0
-                        };
-
-                        let rho_fluid = if i_bnd { rho_j } else { rho_i };
-                        if rho_fluid < mat.rho_c {
-                            let fn_sph = mi * mj * (tg[0] * nx + tg[1] * ny + tg[2] * nz);
-                            let fn_wall = (fn_sph + f_n_rep).max(0.0);
-                            if fn_wall > 0.0 {
-                                let vn = vij[0] * nx + vij[1] * ny + vij[2] * nz;
-                                let vtx = vij[0] - vn * nx;
-                                let vty = vij[1] - vn * ny;
-                                let vtz = vij[2] - vn * nz;
-                                let vt_mag = (vtx * vtx + vty * vty + vtz * vtz).sqrt();
-                                if vt_mag > 0.0 {
-                                    let v_reg = 1.0e-3 * c_s;
-                                    let ft_scale = 0.15 * mat.mu_s * fn_wall / (vt_mag + v_reg);
-                                    neumaier_add(&mut f_sum[0], &mut f_comp[0], -ft_scale * vtx);
-                                    neumaier_add(&mut f_sum[1], &mut f_comp[1], -ft_scale * vty);
-                                    neumaier_add(&mut f_sum[2], &mut f_comp[2], -ft_scale * vtz);
-                                }
-                            }
+                        let m_fluid = if i_static_bnd { mj } else { mi };
+                        let f = m_fluid * 0.1 * (c_s * c_s / h) * (1.0 - r / r0);
+                        let inv_r = 1.0 / r;
+                        for d in 0..3 {
+                            neumaier_add(&mut f_sum[d], &mut f_comp[d], f * (dx[d] * inv_r));
                         }
                     }
                 }
@@ -1351,6 +1369,7 @@ mod tests {
         let s_f = [10.0, -5.0, -5.0, 2.0, 0.0, 0.0];
         let g = [0.0, 0.0, -9.81];
         let a_w = [0.0, 0.0, 4.0];
+        let l_w = [0.0, 0.0, 20.0, 0.0, 0.0, 0.0, 0.0, 0.0, 0.0];
         {
             let registry = app.get_resource_ref::<AtomDataRegistry>().unwrap();
             let atom_cell = app.resource_cell(std::any::TypeId::of::<Atom>()).unwrap();
@@ -1377,6 +1396,7 @@ mod tests {
             sph.pressure[1] = 0.0;
             sph.is_boundary[1] = 2.0;
             sph.boundary_acc[1] = a_w;
+            sph.velgrad[1] = l_w;
         }
 
         // Build a minimal CSR neighbor list linking 0 <-> 1.
@@ -1410,8 +1430,13 @@ mod tests {
             sph.density[1],
             expect_rho
         );
+        // The wall normal is z: xz and yz come from the wall, the rest from the fluid.
+        let own = update_stress(&[0.0; 6], &l_w, expect_rho, 1.0e-5, &mat).dev_stress;
+        assert!(own[4] > 0.9 * mat.mu_s * expect_p);
+        let expect_s = [s_f[0], s_f[1], s_f[2], s_f[3], own[4], own[5]];
         for k in 0..6 {
-            assert!((sph.dev_stress[1][k] - s_f[k]).abs() < 1e-12);
+            assert!((sph.dev_stress[1][k] - expect_s[k]).abs() < 1e-9);
+            assert!((sph.dev_stress_elastic[1][k] - own[k]).abs() < 1e-9);
         }
     }
 }

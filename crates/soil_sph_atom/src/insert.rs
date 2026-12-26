@@ -106,6 +106,7 @@ fn insert_particle(
     sph.bnd_p_num[i] = 0.0;
     sph.bnd_s_num[i] = [0.0; 6];
     sph.bnd_v_num[i] = [0.0; 3];
+    sph.bnd_n_num[i] = [0.0; 3];
     sph.bnd_visc_vel[i] = boundary_vel;
     sph.grad_rho[i] = [0.0; 3];
     sph.grad_rho_next[i] = [0.0; 3];
