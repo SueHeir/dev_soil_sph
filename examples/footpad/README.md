@@ -36,15 +36,14 @@ The plot shows the actual seated SPH pressure-sinkage branch against the
 Bekker/DIRT DEM exponent gate. The zero-gravity control uses the same geometry
 and material but disables gravity; it must be rejected by the same oracle.
 
-Measured 2026-12-26: `n = 0.744`, `R² = 0.943`, rise `1056.7 Pa`: **FAIL** (`n < 0.824`).
-Zero-gravity control: `n = 0.694`, `R² = 0.307`, rise `50.2 Pa` (rejected). The 2026-12-25
-record was `n = 0.970`, `R² = 0.960`, rise `1016.0 Pa` (PASS).
+Measured 2026-12-26: `n = 0.921`, `R² = 0.978`, rise `1166.5 Pa` (PASS). Zero-gravity
+control: `n = 0.751`, `R² = 0.392`, rise `73.3 Pa` (rejected). The 2026-12-25 record was
+`n = 0.970`, `R² = 0.960`, rise `1016.0 Pa`; the plate now carries its own μ(I) stress.
 
-The value changed because the plate now carries its own μ(I) shear traction. The earlier PASS
-was not good evidence: the fitted `n` depends on a single pressure sample at the seating
-depth, a hydrostatic start or half the plate speed reverses the verdict of both wall laws,
-and the DEM reference fits absolute pressure to 30 mm at 5 g instead of the increment from 2
-to 8.5 mm at 1 g. Numbers are in [`../VALIDATION.md`](../VALIDATION.md), section 3.
+The pass is weak evidence. The fitted `n` depends on a single pressure sample at the seating
+depth, a hydrostatic start (`0.752`) or 2.5 mm spacing (`0.603`) fails the gate, and the DEM
+reference fits absolute pressure to 30 mm at 5 g instead of the increment from 2 to 8.5 mm at
+1 g. Numbers are in [`../VALIDATION.md`](../VALIDATION.md), section 3.
 
 ## References
 

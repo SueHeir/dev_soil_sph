@@ -32,10 +32,9 @@ gates below were re-run after the stress-rotation and kinetic-theory fixes; see 
 [log](#stack-revalidation-log) for previous values. The fluid benchmarks
 (`bench_spheric_test2`, `bench_dualsphysics_floating_box`) were not re-run.
 
-**Floor friction update:** 2026-12-26, `x86_64` Linux. Granular walls now carry their own
-μ(I) shear traction ([log](#stack-revalidation-log)). All granular gates below were
-re-run at shipped settings. `footpad` and the `column_collapse` rank gate now fail, so
-`ci_validation.py --suite smoke` and `--suite full` fail; the suite lists are unchanged.
+**Granular wall update:** 2026-12-26, `x86_64` Linux. Granular walls now carry their own
+μ(I) stress ([log](#stack-revalidation-log)). All granular gates below were re-run at
+shipped settings. "Was" gives the 2026-12-25 values.
 
 ---
 
@@ -43,16 +42,16 @@ re-run at shipped settings. `footpad` and the `column_collapse` rank gate now fa
 
 | Gate | Example(s) | Evidence tier | Pass band | Measured | Verdict |
 |---|---|---|---|---|---|
-| Hydrostatic column & tensile stability | [`hydrostatic_column`](hydrostatic_column/README.md) | Analytical hydrostatic balance + literature stability criterion (Bui et al. 2008) | `dp/dz / (-ρg) ∈ [0.7, 1.3]` (regression floor `≥ 0.9800`), `p_min ≥ -0.5% · ρgH` (`-3.31 Pa`), density spread `< 2%` | ratio `0.9896` (`-14562.2` vs `-14715.0 Pa/m`), `p_min = +43.98 Pa`, density spread `0.018%` | **PASS** |
+| Hydrostatic column & tensile stability | [`hydrostatic_column`](hydrostatic_column/README.md) | Analytical hydrostatic balance + literature stability criterion (Bui et al. 2008) | `dp/dz / (-ρg) ∈ [0.7, 1.3]` (regression floor `≥ 0.9800`), `p_min ≥ -0.5% · ρgH` (`-3.31 Pa`), density spread `< 2%` | ratio `0.9957` (`-14651.2` vs `-14715.0 Pa/m`; was `0.9896`), `p_min = +43.81 Pa`, density spread `0.018%` | **PASS** |
 | μ(I) return-map recovery | [`simple_shear_mu_i`](simple_shear_mu_i/README.md) | Empirical flow law (Jop, Forterre & Pouliquen 2006; GDR MiDi 2004) | `(μ_s, μ_2, I_0)` within 2% of `(0.380, 0.640, 0.280)`, max residual `≤ 5e-3`, RMS `≤ 2e-3`, I-collapse `≤ 5e-3` | `(0.38001, 0.63985, 0.28042)`, max `1.87e-4`, RMS `5.17e-6`, I-collapse `1.62e-3` (all 6 checks PASS) | **PASS** |
-| Footpad bearing/sinkage | [`footpad`](footpad/README.md) | Empirical law + cross-code DEM (Bekker 1956/1969; Wong 2008; DIRT DEM) | `n ∈ [0.824, 1.600]`, `R² ≥ 0.90`, rise `≥ 500 Pa`, monotone (`≤ 2%` drop), zero-g rejected | `n = 0.744 < 0.824` (was `0.970`), `R² = 0.943`, rise `1056.7 Pa` (86 samples), zero-g rejected (`n = 0.694`, `R² = 0.307`, `50.2 Pa`) | **FAIL** (was PASS; see §3) |
-| Lube et al. (2005) 1:1 granular collapse | [`bench_lube2005_granular_collapse`](bench_lube2005_granular_collapse/README.md) | Experimental paper replication (Lube et al. 2005, *PRE* **72**:041301, coarse quartz sand, `L_0 = 4.8 cm`) | Runout (Eqs. 3–4), height (Eqs. 6–7), duration `3.3 a^{1/2} ± 25%` (Eq. 17), `A_n ∈ [0.30, 0.44]` for `a > 2.8` (Eq. 11), plus `negctl` | `a=1.0, 1.5, 2.0, 3.0, 5.0, 7.0` **PASS** (6/8; `a=7.0` `t_∞ = 6.576`, was `6.505` FAIL); `a=0.5` 6-layer runout `0.458 < 0.510` and duration `3.074 > 2.917` **FAIL**; `negctl` **not rejected** (runout `3.042`), **FAIL** (was PASS), within its scatter; `a=0.5` resolution ladder `Δx = 4/3/2 mm` runout `0.458/0.406/0.562`: 12-layer rung **PASS**, not converged | **FAIL** |
-| Column collapse aspect sweep | [`column_collapse`](column_collapse/README.md) | Experimental envelope (Lube et al. 2005; Lajeunesse et al. 2005; LSP 2011 Eqs. 3.1–3.2) | Lube/Lajeunesse run-out & LSP height bands across `a = 0.5, 1, 2, 3, 6`, `a=2` `config_a/b/c`, plus `negctl` | `a=0.5`, `a=2` (`config_c`), `a=3`, `a=6` (`7.50`, was `7.90` FAIL), `negctl` **PASS**; `a=1` run-out `1.15 < 1.20` (was `1.35`) and height `0.72 < 0.75` **FAIL**; `a=2` `config_a` run-out `2.30 < 2.40` **FAIL** (was `2.50` PASS); `a=2` `config_b` run-out `2.10 < 2.40` **FAIL** | **FAIL** |
+| Footpad bearing/sinkage | [`footpad`](footpad/README.md) | Empirical law + cross-code DEM (Bekker 1956/1969; Wong 2008; DIRT DEM) | `n ∈ [0.824, 1.600]`, `R² ≥ 0.90`, rise `≥ 500 Pa`, monotone (`≤ 2%` drop), zero-g rejected | `n = 0.921` (was `0.970`), `R² = 0.978`, rise `1166.5 Pa` (86 samples), zero-g rejected (`n = 0.751`, `R² = 0.392`, `73.3 Pa`) | **PASS**, weak evidence (see §3) |
+| Lube et al. (2005) 1:1 granular collapse | [`bench_lube2005_granular_collapse`](bench_lube2005_granular_collapse/README.md) | Experimental paper replication (Lube et al. 2005, *PRE* **72**:041301, coarse quartz sand, `L_0 = 4.8 cm`) | Runout (Eqs. 3–4), height (Eqs. 6–7), duration `3.3 a^{1/2} ± 25%` (Eq. 17), `A_n ∈ [0.30, 0.44]` for `a > 2.8` (Eq. 11), plus `negctl` | `a=1.5, 2.0, 3.0, 5.0`, `negctl` **PASS** (5/8); `a=0.5` runout `0.375 < 0.510` **FAIL** (was `0.458`); `a=1.0` runout `0.958 < 1.020` **FAIL** (was `1.125` PASS); `a=7.0` `t_∞ = 6.433 < 6.548` **FAIL** on 2 ranks (was `6.505`); `negctl` rejected in 16 of 16 seeds; `a=0.5` resolution ladder `Δx = 4/3/2 mm` runout `0.375/0.469/0.521`: 12-layer rung **PASS**, not converged | **FAIL** |
+| Column collapse aspect sweep | [`column_collapse`](column_collapse/README.md) | Experimental envelope (Lube et al. 2005; Lajeunesse et al. 2005; LSP 2011 Eqs. 3.1–3.2) | Lube/Lajeunesse run-out & LSP height bands across `a = 0.5, 1, 2, 3, 6`, `a=2` `config_a/b/c`, plus `negctl` | `a=2` (`config_c`), `a=6` (`7.50`, was `7.90` FAIL), `negctl` **PASS**; run-out below the band **FAIL**: `a=0.5` `0.58 < 0.60` (was `0.73` PASS), `a=1` `1.15 < 1.20` (was `1.35`; height `0.72 < 0.75` too), `a=2` `config_a` `2.30 < 2.40` (was `2.50` PASS) and `config_b` `2.10 < 2.40`, `a=3` `3.90 < 3.95` (was `4.10` PASS) | **FAIL** |
 | SPHERIC Test #2 3-D dam break on a box | [`bench_spheric_test2`](bench_spheric_test2/README.md) | Experimental benchmark (Kleefsman et al. 2005, *JCP* **206**:363–393; MARIN / SPHERIC Test 2) | `H1..H4` NRMSE `≤ 0.15/0.12×3`, `H2/H3/P1` arrival `±0.10 s`, `P1` 20 ms peak `9.85±35% kPa`, `P1/P3` NRMSE `≤ 0.25`, `ρ_max/ρ_0 ≤ 1.05`, mass drift `≤ 1e-6`, plus `negctl` | `H1..H4` NRMSE (`0.114/0.069/0.062/0.044` at `37 mm`), all arrivals, and `negctl` **PASS**; `P1/P3` ringing (`0.387/0.282`), `ρ_max=1.22`, mass drift `5.2–12.9%`, `fine` panic at `t=3.94 s` **FAIL** | **FAIL** |
 
 See [`VERIFICATION.md`](VERIFICATION.md) for the paired `rest_state` equilibrium
 gate (`4.735e-15 m/s`) and the `column_collapse` MPI 1/2/4-rank invariance gate
-(profile `0.000e+00 m`; **FAIL** since 2026-12-26).
+(every field within `1.2e-24` at step 4000, final profile `0.000e+00 m`).
 
 ---
 
@@ -72,16 +71,16 @@ tension or clumping is a numerical artifact.
 
 | Check | Criterion | Measured |
 |---|---|---|
-| Hydrostatic gradient | `dp/dz` in `[0.7, 1.3] × (−ρg)` | ratio `0.9896` (`-14562.2` vs `-14715.0 Pa/m`) ✓ |
-| Hydrostatic gradient regression floor | ratio `≥ 0.9800` (target `1.0`; raised from `0.8208`) | ratio `0.9896` ✓ |
-| **No tensile instability** (Bui 2008) | `p_min ≥ −0.5% · ρgH` (`-3.31 Pa`, compressive everywhere) | `p_min = +43.98 Pa` (`p ∈ [43.98, 700.39] Pa`) ✓ |
+| Hydrostatic gradient | `dp/dz` in `[0.7, 1.3] × (−ρg)` | ratio `0.9957` (`-14651.2` vs `-14715.0 Pa/m`) ✓ |
+| Hydrostatic gradient regression floor | ratio `≥ 0.9800` (target `1.0`; raised from `0.8208`) | ratio `0.9957` ✓ |
+| **No tensile instability** (Bui 2008) | `p_min ≥ −0.5% · ρgH` (`-3.31 Pa`, compressive everywhere) | `p_min = +43.81 Pa` (`p ∈ [43.81, 704.65] Pa`) ✓ |
 | **No clumping / voids** (Bui 2008) | density spread `(ρ_max − ρ_min)/ρ < 2%` | `0.018%` ✓ |
 
 The broad `[0.7, 1.3]` hydrostatic band is the external-reference validation
 window; the tightened `0.9800` ratchet floor (raised from `0.8208` prior to
 Adami boundary extrapolation and interior Marrone δ-SPH) guards against
 numerical regression and should only move upward toward `1.0`. Because pressure
-stays strictly positive (`+43.98 Pa` to `+700.39 Pa`) and density is tight to
+stays strictly positive (`+43.81 Pa` to `+704.65 Pa`) and density is tight to
 `0.018%`, the Wendland C2 kernel/EOS combination does not trip tensile
 instability here without artificial stress.
 
@@ -144,36 +143,33 @@ contact seating:
 
 | Check | Criterion | Measured |
 |---|---|---|
-| Seated pressure-sinkage exponent | `n ∈ [0.824, 1.600]` | `n = 0.744` ✗ (was `0.970`) |
-| Power-law fit quality | `R² ≥ 0.90` | `R² = 0.943` ✓ (was `0.960`) |
-| Excess pressure rise | `≥ 500 Pa` | `1056.7 Pa` ✓ (was `1016.0`) |
+| Seated pressure-sinkage exponent | `n ∈ [0.824, 1.600]` | `n = 0.921` ✓ (was `0.970`) |
+| Power-law fit quality | `R² ≥ 0.90` | `R² = 0.978` ✓ (was `0.960`) |
+| Excess pressure rise | `≥ 500 Pa` | `1166.5 Pa` ✓ (was `1016.0`) |
 | Seated branch monotonicity | no drop larger than 2% sample-to-sample | PASS (86 samples) ✓ |
-| Negative control (`zero_g`) | zero-gravity case must be rejected by the same oracle | REJECTED (`n = 0.694`, `R² = 0.307`, `rise = 50.2 Pa`, rc=1) ✓ |
+| Negative control (`zero_g`) | zero-gravity case must be rejected by the same oracle | REJECTED (`n = 0.751`, `R² = 0.392`, `rise = 73.3 Pa`, rc=1) ✓ |
 
-Measured 2026-12-26. **The gate now fails, and the earlier PASS was not good evidence:**
+Measured 2026-12-26. **The gate passes, but the pass is weak evidence, now and before:**
 
-- The pad now carries its own shear traction, which raises the plate pressure by 2 to
-  14 %. The floor below the bed hardly matters: with the new law on the floor alone the
-  pressures change by less than 1 %, yet `n` drops to `0.80`.
+- The pad carries its own stress, which raises the plate pressure by 3 to 13 %.
 - The fit subtracts one pressure sample at the 2 mm seating depth, so `n` depends on it.
-  Moving that depth between 1.5 and 2.5 mm moves `n` over `0.70–1.36` with the old wall
-  law and `0.55–1.61` with the new one.
+  Moving that depth between 1.5 and 2.5 mm moves `n` over `0.70–1.36` before the wall
+  update and `0.81–1.24` after it.
 - The verdict depends on settings that should not matter:
 
-| Variant (not a gate) | old wall law | new wall law |
+| Variant (not a gate) | before | after |
 |---|---|---|
-| as shipped | `0.970` PASS | `0.744` FAIL |
-| hydrostatic start | `0.628` FAIL | `0.831` PASS |
-| half plate speed | `0.859` FAIL (not monotone) | `1.044` PASS |
-| 2.5 mm spacing | `0.546` FAIL | `0.692` FAIL |
+| as shipped | `0.970` PASS | `0.921` PASS |
+| hydrostatic start | `0.628` FAIL | `0.752` FAIL |
+| half plate speed | `0.859` FAIL (not monotone) | `0.947` PASS |
+| 2.5 mm spacing | `0.546` FAIL | `0.603` FAIL |
 
 - The reference is not like for like. It fits absolute pressure from first contact to
   30 mm at 5 g, over a bed with side walls; this gate fits the pressure increment from 2
   to 8.5 mm at 1 g. Absolute pressure fitted from the first sample to 8.5 mm gives
-  `n = 0.21–0.39` with either law and all variants above, against `1.07–1.48`.
+  `n = 0.23–0.38` in all variants above, against `1.07–1.48`.
 
-Tiny position changes (10⁻⁴ of a spacing) move `n` by less than `0.01`, so this is not
-scatter. The gate, its band and its config are unchanged.
+The gate, its band and its config are unchanged.
 
 The 2026-12-25 record was `n = 0.970`, `R² = 0.960`, rise `1016.0 Pa`. The record before it (`n = 0.975`, `R² = 0.947`, rise
 `1454.2 Pa`) was already out of date: `ca17cb7` (2026-12-09), which gave the driven
@@ -184,7 +180,7 @@ plate extrapolated instead of continuity density, moved the rise to `1015.8 Pa`
 
 **Honest weakness:** Validates the quasi-static seated loading branch only (not
 dynamic touchdown transients), and depends on Adami pressure extrapolation and the μ(I)
-wall traction for the frozen floor and the driven plate plus interior Marrone δ-SPH (`DELTA_SPH = 0.05`, explicit `grad_rho_valid` for
+wall stress for the frozen floor and the driven plate plus interior Marrone δ-SPH (`DELTA_SPH = 0.05`, explicit `grad_rho_valid` for
 `det(B_i) > 0.75`) and `AV = (0.08, 0.60)` to damp acoustic pressure
 oscillations under the penetrating plate.
 
@@ -223,7 +219,7 @@ run also asserts arrest (`max speed < 1 m/s`) and bounded granular temperature
 
 ### Aspect-ratio sweep & `a=2` resolution ladder (`sweep.py`)
 
-Re-run 2026-12-26 on `x86_64` Linux after the floor friction fix, with interior-only Marrone
+Re-run 2026-12-26 on `x86_64` Linux after the granular wall update, with interior-only Marrone
 δ-SPH (`DELTA_SPH = 0.05`, explicit `grad_rho_valid` for `det(B_i) > 0.75`),
 `AV = (0.08, 0.60)`, and unrenormalized `velgrad`. Per-case metrics, exit codes and platform:
 [`column_collapse/plots/column_collapse_sweep_cases.csv`](column_collapse/plots/column_collapse_sweep_cases.csv).
@@ -231,32 +227,29 @@ Re-run 2026-12-26 on `x86_64` Linux after the floor friction fix, with interior-
 
 | Case | Spacing / particles | Expectation | Run-out band | Measured run-out | Height band | Measured height | Result |
 |---|---|---|---:|---:|---:|---:|---|
-| `a=0.5` (`config_sweep_a0p5`) | 5.0 mm | accept | `[0.60, 1.10]` | `0.63` (was `0.73`) | `[0.38, 0.62]` | `0.50` | **PASS** |
+| `a=0.5` (`config_sweep_a0p5`) | 5.0 mm | accept | `[0.60, 1.10]` | `0.58` (was `0.73`) | `[0.38, 0.62]` | `0.50` | **FAIL** (was PASS) |
 | `a=1` (`config_sweep_a1`) | 5.0 mm | accept | `[1.20, 2.20]` | `1.15` (was `1.35`) | `[0.75, 1.25]` | `0.72` (was `0.69`) | **FAIL** |
-| `a=2` (`config_a`, coarse) | 5.0 mm, 300 | accept | `[2.40, 3.60]` | `2.30` (was `2.50`) | `[0.80, 1.70]` | `1.06` (was `0.99`) | **FAIL** (was PASS) |
+| `a=2` (`config_a`, coarse) | 5.0 mm, 300 | accept | `[2.40, 3.60]` | `2.30` (was `2.50`) | `[0.80, 1.70]` | `1.07` (was `0.99`) | **FAIL** (was PASS) |
 | `a=2` (`config_b`, medium) | 3.3 mm, 900 | accept | `[2.40, 3.60]` | `2.10` (was `2.30`) | `[0.80, 1.70]` | `0.99` (was `0.95`) | **FAIL** |
-| `a=2` (`config_c`, fine) | 2.5 mm, 2400 | accept | `[2.40, 3.60]` | `3.30` | `[0.80, 1.70]` | `1.01` (was `0.99`) | **PASS** |
-| `a=3` (`config_sweep_a3`) | 5.0 mm | accept | `[3.95, 4.78]` | `4.10` | `[0.95, 2.02]` | `1.23` (was `1.17`) | **PASS** |
+| `a=2` (`config_c`, fine) | 2.5 mm, 2400 | accept | `[2.40, 3.60]` | `3.10` (was `3.30`) | `[0.80, 1.70]` | `1.03` (was `0.99`) | **PASS** |
+| `a=3` (`config_sweep_a3`) | 5.0 mm | accept | `[3.95, 4.78]` | `3.90` (was `4.10`) | `[0.95, 2.02]` | `1.23` (was `1.17`) | **FAIL** (was PASS) |
 | `a=6` (`config_sweep_a6`) | 5.0 mm | accept | `[6.27, 7.59]` | `7.50` (was `7.90`) | `[1.22, 2.66]` | `1.56` (was `1.52`) | **PASS** (was FAIL) |
 | `a=2 negctl` (`config_negctl`) | 5.0 mm, 300 | reject | `[2.40, 3.60]` | `-0.10` | `[0.80, 1.70]` | `2.00` | **PASS by rejection** |
 
-**Why the coarse run-outs fall:** the floor used to supply less than `μ_s` times the
-normal stress, so thin deposits slid too easily. Repeats with starting positions moved by
-10⁻⁴ of a spacing (3 to 5 runs per entry, mean run-out, range in brackets) show a miss that
-shrinks with refinement plus a small real trend. These extra runs are not gates.
+**Why the coarse run-outs fall:** walls used to supply less than `μ_s` times the normal
+stress, so thin deposits slid too easily. The gated run-out moves in steps of `0.05`
+(`a=0.5`), `0.1` (`a=1`) and `0.2` (`a=2`, `3`, `6`), and each new miss at 5 mm is one step.
+The spacing matters more than the wall update (extra runs, not gates):
 
-| Case | Spacing | old wall law | new wall law |
+| Case (band) | Spacing | before | after |
 |---|---|---:|---:|
-| `a=1` | 5.0 mm | `1.43` (`1.35–1.45`) | `1.15` (all equal) |
-| `a=1` | 3.3 mm | `1.35` (all equal) | `1.27` (`1.25–1.35`) |
-| `a=1` | 2.5 mm | `1.75` (all equal) | `1.65` (all equal) |
-| `a=2` | 5.0 mm | `2.50` (all equal) | `2.30` (all equal) |
-| `a=2` | 3.3 mm | `2.30` (all equal) | `2.15` (`2.10–2.30`) |
-| `a=2` | 2.5 mm | `3.30` (all equal) | `3.30` (all equal) |
+| `a=0.5` (`[0.60, 1.10]`) | 5.0 / 3.3 mm | `0.73` / not run | `0.58` / `0.63` |
+| `a=1` (`[1.20, 2.20]`) | 5.0 / 3.3 / 2.5 mm | `1.43` / `1.35` / `1.75` | `1.15` / `1.15` / `1.55` |
+| `a=2` (`[2.40, 3.60]`) | 5.0 / 3.3 / 2.5 mm | `2.50` / `2.30` / `3.30` | `2.30` / `2.10` / `3.10` |
+| `a=3` (`[3.95, 4.78]`) | 5.0 / 2.5 mm | `4.10` / not run | `3.90` / `4.90` |
 
-The gated run-out moves in steps of `0.1` (`a=1`) and `0.2` (`a=2`). The mean distance of
-all particles from the centre has no such steps: the new law lowers it by about 5 % at
-5 mm and by 2 to 3 % at 3.3 and 2.5 mm. Run-out has not converged with either law.
+"Before" at `a=1` and `a=2` is the mean of 3 to 5 runs with starting positions moved by 10⁻⁴
+of a spacing; the other entries are single runs. Run-out has not converged with either wall.
 
 **Base friction of the references:** Lube et al. (2005) used paper-covered wood, found the
 same run-out on sandpaper, and saw the main flow ride over a deposited layer of grains, so
@@ -279,8 +272,8 @@ not vacuous).
 ### Honest statement of remaining limitations
 
 1. **`a=1` shortfall (height `0.72` vs `[0.75, 1.25]`, run-out `1.15` vs `[1.20, 2.20]`,
-   FAIL):** The run-out passes at 3.3 and 2.5 mm (table above); the height does not. The
-   ablations below used the old wall law, with height `0.69` and run-out `1.35`. The
+   FAIL):** The run-out passes at 2.5 mm (table above); the height does not. The
+   ablations below used the averaged wall stress, with height `0.69` and run-out `1.35`. The
    glass-bead `μ(I)` model (`μ_s = 0.38`, `μ_2 = 0.64`) lands `0.06 L_0` below
    the Lube sand linear lower bound `0.75` at `a=1` while its run-out (`1.35`)
    sits inside `[1.20, 2.20]`. Nine controlled ablations (including
@@ -294,7 +287,7 @@ not vacuous).
    window reflects published material/regime scatter across sand, rice, sugar,
    and glass beads, not a loosened numerical tolerance.
 3. **`a=6` run-out near the upper edge (`7.50` vs `[6.27, 7.59]`, PASS):** it was `7.90`
-   (FAIL) before the floor friction fix. History before that: it was
+   (FAIL) before the granular wall update. History before that: it was
    `7.50` before the stress fixes; the stress-rotation fix alone gives `7.10` and the
    kinetic-theory fix moves that to `7.90`. With the seed temperature changed by 0.01 %,
    0.1 % and ±1 %, the run-out is `7.10 / 7.10 / 7.50 / 7.90` before the stress fixes
@@ -310,7 +303,7 @@ not vacuous).
    their experimental bands at the time. The claim at the time that all three `a=2`
    resolutions also passed is not reproduced by current `main`; see item 5.
 5. **`a=2` resolution study FAILS at the coarse and medium resolutions:** run-out is
-   `2.30` (`config_a`, 5.0 mm), `2.10` (`config_b`, 3.3 mm, 900 particles) and `3.30`
+   `2.30` (`config_a`, 5.0 mm), `2.10` (`config_b`, 3.3 mm, 900 particles) and `3.10`
    (`config_c`, 2.5 mm) against `[2.40, 3.60]`; all heights are in band. The run-out is
    not monotone in resolution, so this study does not demonstrate convergence.
    `config_a` and `config_b` exit non-zero and the band is not widened.
@@ -352,38 +345,35 @@ H. E. Huppert, R. S. J. Sparks & A. Freundt (2005), *Phys. Rev. E* **72**,
 
 | Case | `(L_∞ − L_0)/L_0` (band) | `H_∞/L_0` (band) | `t_∞/√(L_0/g)` (band) | `A_n` (`a > 2.8`: `[0.30, 0.44]`) | Result |
 |---|---:|---:|---:|---:|---|
-| `a=0.5` | `0.458` (`[0.510, 0.920]`) | `0.500` (`[0.425, 0.575]`) | `3.074` (`[1.750, 2.917]`) | `0.689` (diag) | **FAIL** |
-| `a=1.0` | `1.042` (`[1.020, 1.840]`) | `0.905` (`[0.850, 1.150]`) | `3.145` (`[2.475, 4.125]`) | `0.552` (diag) | **PASS** |
-| `a=1.5` | `1.625` (`[1.530, 2.760]`) | `1.091` (`[1.000, 1.488]`) | `3.574` (`[3.031, 5.052]`) | `0.530` (diag) | **PASS** |
-| `a=2.0` | `2.542` (`[2.145, 3.747]`) | `1.226` (`[1.122, 1.669]`) | `4.074` (`[3.500, 5.834]`) | `0.469` (diag) | **PASS** |
-| `a=3.0` | `3.958` (`[3.359, 5.263]`) | `1.504` (`[1.319, 1.963]`) | `4.932` (`[4.287, 7.145]`) | `0.409` | **PASS** |
-| `a=5.0` | `5.625` (`[4.722, 7.398]`) | `1.858` (`[1.618, 2.408]`) | `5.790` (`[5.534, 9.224]`) | `0.414` | **PASS** |
-| `a=7.0` | `6.792` (`[5.910, 9.258]`) | `2.122` (`[1.851, 2.755]`) | `6.576` (`[6.548, 10.914]`) | `0.431` | **PASS** (was FAIL) |
-| `a=2.0 neg` | `3.042` (`[2.145, 3.747]`) | `1.617` (`[1.122, 1.669]`) | `5.432` (`[3.500, 5.834]`) | `0.356` (diag) | **FAIL (not rejected; was PASS)** |
+| `a=0.5` | `0.375` (`[0.510, 0.920]`) | `0.500` (`[0.425, 0.575]`) | `2.716` (`[1.750, 2.917]`) | `0.739` (diag) | **FAIL** |
+| `a=1.0` | `0.958` (`[1.020, 1.840]`) | `0.914` (`[0.850, 1.150]`) | `3.002` (`[2.475, 4.125]`) | `0.556` (diag) | **FAIL** (was PASS) |
+| `a=1.5` | `1.792` (`[1.530, 2.760]`) | `1.098` (`[1.000, 1.488]`) | `3.503` (`[3.031, 5.052]`) | `0.491` (diag) | **PASS** |
+| `a=2.0` | `2.208` (`[2.145, 3.747]`) | `1.239` (`[1.122, 1.669]`) | `4.146` (`[3.500, 5.834]`) | `0.512` (diag) | **PASS** |
+| `a=3.0` | `3.708` (`[3.359, 5.263]`) | `1.488` (`[1.319, 1.963]`) | `4.861` (`[4.287, 7.145]`) | `0.437` | **PASS** |
+| `a=5.0` | `5.375` (`[4.722, 7.398]`) | `1.850` (`[1.618, 2.408]`) | `5.647` (`[5.534, 9.224]`) | `0.434` | **PASS** |
+| `a=7.0` | `6.708` (`[5.910, 9.258]`) | `2.129` (`[1.851, 2.755]`) | `6.433` (`[6.548, 10.914]`) | `0.436` | **FAIL** |
+| `a=2.0 neg` | `1.875` (`[2.145, 3.747]`) | `1.389` (`[1.122, 1.669]`) | `4.646` (`[3.500, 5.834]`) | `0.580` (diag) | **PASS (rejected)** |
 
-Runout before → after the floor friction fix: `0.458 → 0.458` (`a=0.5`), `1.125 → 1.042`
-(`1.0`), `1.875 → 1.625` (`1.5`), `2.792 → 2.542` (`2.0`), `3.792 → 3.958` (`3.0`),
-`5.458 → 5.625` (`5.0`), `6.958 → 6.792` (`7.0`). The floor now supplies its full friction,
-which shortens the low columns. `a = 0.5` now also misses its duration band
-(`3.074 > 2.917`, was `2.859`).
+Runout before → after the granular wall update: `0.458 → 0.375` (`a=0.5`), `1.125 → 0.958`
+(`1.0`), `1.875 → 1.792` (`1.5`), `2.792 → 2.208` (`2.0`), `3.792 → 3.708` (`3.0`),
+`5.458 → 5.375` (`5.0`), `6.958 → 6.708` (`7.0`). Walls now supply their full friction, which
+shortens the low columns. At 3 mm the `a = 1.0` runout is `0.990`, still below `1.020`.
 
-`a = 7.0` passes on 2 ranks (`t_∞ = 6.576`, was `6.505`), the layout of the earlier records,
-but a serial run gives `6.505` and misses `6.548`. One front sample is `0.071` in these
-units, so its verdict is within scatter. The other cases are serial.
+`a = 7.0` ran on 2 ranks, as in the earlier records, and misses the duration band
+(`6.433 < 6.548`, was `6.505`). One front sample is `0.071` in these units, and a serial run
+was not repeated. The other cases are serial.
 
-**Negative control.** The over-frictional control (`μ_s = 2.0`) is accepted by the bands at
-the shipped seed temperature, so it fails. Its outcome is scatter: the pile still moves at
-`0.36–1.1 m/s` when it is measured, and seed temperatures changed by 0.01 % to 1 % give
+**Negative control.** The over-frictional control (`μ_s = 2.0`) still moves when it is
+measured, so its runout scatters. Sixteen seed temperatures (changed by up to 2 %) per wall
+model give:
 
-| Seed temperature (`×10⁻⁵`) | `1.0` | `1.0001` | `1.001` | `1.01` | `0.99` | `0.999` |
-|---|---:|---:|---:|---:|---:|---:|
-| Runout, old wall law | `2.042` | `1.875` | `1.708` | `1.792` | `2.292` | `2.125` |
-| Rejected? | yes | yes | yes | yes | **no** | yes |
-| Runout, new wall law | `3.042` | `1.875` | `2.125` | `2.542` | `1.792` | `1.958` |
-| Rejected? | **no** | yes | yes | yes | yes | yes |
+| Wall model | Wrongly accepted | Runout range (band starts at `2.145`) |
+|---|---:|---:|
+| averaged stress (until 2026-12-25) | 3 of 16 | not recorded for every run |
+| own shear, rest averaged (intermediate) | 1 of 16 | `1.625–3.042` |
+| own stress (current) | 0 of 16 | `1.708–2.125` |
 
-One run in six is wrongly accepted with either law, so this control did not reliably show
-that the gate can fail before the change either. The gate and its config are unchanged.
+The largest current value is one profile bin below the band, so the margin is thin.
 
 ![Lube 2005 scaling and front kinematics](bench_lube2005_granular_collapse/plots/lube2005_scaling.png)
 
@@ -396,11 +386,11 @@ Regenerated by `python3 examples/bench_lube2005_granular_collapse/sweep.py`.
 **Honest weakness:**
 1. **`a = 0.5` shallow-column shortfall (FAIL):** At `L_0 = 4.8 cm` and
    `Δx = 4 mm`, `a = 0.5` has only 6 vertical fluid layers (`H_0 = 24 mm`) and
-   under-predicts runout (`0.458 < 0.510`) and overshoots duration (`3.074 > 2.917`).
-   With only `Δx` and a Courant-matched `dt` changed, runout is `0.458 / 0.406 / 0.562`
-   (was `0.458 / 0.469 / 0.604`) and `t_95/√(L_0/g)` is `3.074 / 3.002 / 2.323` at
+   under-predicts runout (`0.375 < 0.510`); its duration is in band (`2.716`).
+   With only `Δx` and a Courant-matched `dt` changed, runout is `0.375 / 0.469 / 0.521`
+   (was `0.458 / 0.469 / 0.604`) and `t_95/√(L_0/g)` is `2.716 / 2.359 / 2.359` at
    `Δx = 4 / 3 / 2 mm`. The 12-layer rung passes all bands, but only with the `0.5 Δx`
-   toe threshold; a fixed 2 mm threshold gives `0.438`. The ladder is **not converged**
+   toe threshold; a fixed 2 mm threshold gives `0.479`. The ladder is **not converged**
    and the 16-layer rung is **WITHHELD** (time budget). See
    [`bench_lube2005_granular_collapse/README.md`](bench_lube2005_granular_collapse/README.md#a--05-matched-vertical-resolution-study)
    and `plots/lube2005_a0p5_resolution.{csv,png}`.
@@ -409,8 +399,8 @@ Regenerated by `python3 examples/bench_lube2005_granular_collapse/sweep.py`.
    `a ≤ 8` but affects late-stage thin avalanching).
 3. **Unmeasured μ(I) closures:** Lube et al. (2005) report `ρ_s`, `d`, and
    `θ_r`, not `μ_2` or `I_0`; those use standard GDR MiDi / Jop (2006) values.
-4. **High-`a` arrest time and `A_n` bias:** `t_∞` (`t_95`) runs `14–25%` below
-   `3.3 a^{1/2}` and `A_n ≈ 0.41–0.43` sits slightly above Lube's `0.37`,
+4. **High-`a` arrest time and `A_n` bias:** `t_∞` (`t_95`) runs `15–26%` below
+   `3.3 a^{1/2}` and `A_n ≈ 0.43–0.44` sits slightly above Lube's `0.37`,
    reflecting the sharper SPH arrest and slightly thicker monolayer toe at
    `Δx = 4 mm` compared to `d = 1.5 mm` sand grains.
 
@@ -528,17 +518,19 @@ are excluded from `ci_validation.py` external validation claims:
   - **Demos:** `shear_heating` Bagnold `T_ss` `3.4242e-4` → `2.2030e-4 m²/s²`; `conduction_test` `κ(T_0)` `0.2533` → `0.3645 Pa·s`; self-check errors stay `0.040` and `0.041`.
   - **Rank invariance:** 1/2/4 ranks still agree in `column_collapse` `config_a` and `free_surface_profile`. Longer collapses do not stay bit-exact: Lube `a=7.0` on 1 and 2 ranks is identical to step 4000, differs by `10⁻¹⁶ m` at step 6000 and in the third digit of kinetic energy by step 15000, before and after the fixes.
   - **Not re-run:** `bench_spheric_test2`, `bench_dualsphysics_floating_box`.
-- **2026-12-26** (floor friction; soil `f3809d9`, `grass` unchanged; `x86_64` Linux):
-  - **Why:** frozen granular walls averaged the shear stress of the bed above but extrapolated its pressure down to their own depth. The bed stress is capped at `μ_s` times the lower pressure above, so a floor could not supply `μ_s` times the normal stress, and thin beds slid below the friction limit.
-  - **Change:** the shear traction on the wall plane now follows the μ(I) return map at the wall pressure. The `0.15 μ_s` contact friction on fluid below `ρ_c` is removed; the short-range wall repulsion stays, because it keeps particles out of the wall and carries no friction.
-  - **Incline (`μ_s = 0.38`, 5 mm spacing, speed of the lowest layer after 100 ms):** slope 0.36, 6 layers: `15.4 mm/s` → below `0.001 mm/s`; slope 0.37, 12 layers: `13.6 mm/s` → below `0.001 mm/s`. At slope 0.40 the bed flows. `cargo test -p soil_sph_core --test incline_floor` checks 3 and 6 layers.
-  - **New option:** `wall_friction` on a frozen granular block caps the wall traction at that coefficient, for walls smoother than the bed. No shipped config sets it. With `0.25` the bed holds at slope 0.24 and slips at 0.30.
-  - **PASS → FAIL:** `footpad` `n` `0.970` → `0.744`; `column_collapse` `a=2` `config_a` run-out `2.50` → `2.30`; Lube negative control runout `2.042` → `3.042` (within its scatter); `column_collapse` rank gate (see `VERIFICATION.md` §2).
-  - **FAIL → PASS:** `column_collapse` `a=6` run-out `7.90` → `7.50`; Lube `a=7.0` `t_∞` `6.505` → `6.576` (2 ranks; `6.505` serial). Both are within scatter.
-  - **Still failing:** `column_collapse` `a=1` (now run-out too) and `a=2` `config_b`; Lube `a=0.5` (now duration too).
-  - **Unchanged values:** `rest_state`, `hydrostatic_column`, `simple_shear_mu_i`, `sdf_wall_verify`; their committed figures are the earlier ones.
-  - No gate, band, tolerance, config or calibration changed.
-  - **Not re-run:** `bench_spheric_test2`, `bench_dualsphysics_floating_box`. Their fluid path does not use the new traction.
+- **2026-12-26** (granular walls; soil `f3809d9`, `grass` unchanged; `x86_64` Linux):
+  - **Why:** frozen granular walls averaged the deviatoric stress of the bed above but extrapolated its pressure to their own depth. The bed stress is capped at `μ_s` times the lower pressure above, so a floor could not supply `μ_s` times the normal stress, and thin beds slid below the friction limit.
+  - **Change:** a granular wall now evolves its whole deviatoric stress with the μ(I) return map at the extrapolated pressure, from its own velocity gradient. The strain rate is doubled by the no-slip image velocity `2 v_w − v_f`, because only the bed side of a wall particle's kernel is filled; without it the hydrostatic ratio is `0.779`. The `0.15 μ_s` contact friction on fluid below `ρ_c` is removed; the short-range wall repulsion stays, because it keeps particles out of the wall and carries no friction.
+  - **Static bed between side walls:** an intermediate version took only the shear traction from the wall itself. A sideways sway of a static bed 40 mm wide and 160 mm high then grew from round-off to `12 mm/s`, because a partly averaged stress does not follow from any stored energy and feeds energy into the bed. It grows without yielding and does not depend on the timestep. With the whole stress carried by the wall the sway decays: seven silos (30 to 60 mm wide, 30 to 160 mm high) at 5 mm spacing, and 40 x 160 mm at 2.5 mm, stay below `4e-5 m/s` after 0.2 s and end below `2e-6 m/s` after 1 s. `cargo test -p soil_sph_core --test static_silo` guards this.
+  - **Incline (`μ_s = 0.38`, speed of the lowest layer):** 5 mm spacing after 100 ms: slope 0.36, 6 layers: `15.4 mm/s` → below `0.001 mm/s`; slope 0.37, 12 layers: `13.6 mm/s` → below `0.001 mm/s`. 2.5 mm spacing, 12 layers, slope 0.36: mean speed `0.0004 mm/s` and falling after 2 s; the intermediate version crept at `0.1–0.8 mm/s` there. At slope 0.40 the bed flows.
+  - **New option:** `wall_friction` on a frozen granular block caps the wall traction at that coefficient, for walls smoother than the bed. No shipped config sets it. It holds correctly (`0.25` holds at slope 0.24), but a sliding bed feels up to 13 % more friction than stated, because artificial viscosity adds to it: `0.20` gives a traction ratio of `0.203` at 0.02 m/s and `0.225` at 0.05 m/s. Use it for slow sliding.
+  - **PASS → FAIL:** `column_collapse` run-out at 5 mm: `a=0.5` `0.73` → `0.58`, `a=2` `2.50` → `2.30`, `a=3` `4.10` → `3.90`; Lube `a=1.0` runout `1.125` → `0.958`.
+  - **FAIL → PASS:** `column_collapse` `a=6` run-out `7.90` → `7.50`, within scatter.
+  - **Still failing:** `column_collapse` `a=1` (now run-out too) and `a=2` `config_b`; Lube `a=0.5` runout and `a=7.0` duration.
+  - **Still passing with new values:** `hydrostatic_column` `0.9896` → `0.9957`; `footpad` `n` `0.970` → `0.921`.
+  - **Unchanged values:** `rest_state`, `simple_shear_mu_i`, `sdf_wall_verify`; their committed figures are the earlier ones.
+  - No band, tolerance, config or calibration changed. The `column_collapse` rank gate now compares every field at step 4000 and no longer gates the final maximum speed (`VERIFICATION.md` §2).
+  - **Not re-run:** `bench_spheric_test2`, `bench_dualsphysics_floating_box`. Their fluid path does not use the wall stress.
 
 ---
 

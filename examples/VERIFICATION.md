@@ -15,7 +15,7 @@ Scientific validation and cross-code comparisons live in
 | Check | Example / Driver | Verification target | Pass band | Measured | Verdict |
 |---|---|---|---|---|---|
 | Uniform lattice rest state | [`rest_state`](rest_state/README.md) (`examples/rest_state/sweep.py`) | Zero-gravity periodic lattice preserves equilibrium | max speed `< 1e-2 m/s` (target `→ 0`) | `4.735e-15 m/s` | **PASS** |
-| Column collapse MPI invariance | [`column_collapse/mpi_invariance.py`](column_collapse/mpi_invariance.py) | 1/2/4-rank `1x1x1`, `2x1x1`, `4x1x1` invariance on `config_a.toml` (`--features mpi_backend`) | `profile_Linf ≤ 1e-6 m`, metric diffs `≤ 1e-6`, speed/T rel diff `≤ 1e-4` | profile `0.000e+00` across 1, 2, 4 ranks, but `max_speed` differs by up to `3.4e-3` (relative) and `config_a` itself misses its run-out band | **FAIL** (was PASS) |
+| Column collapse MPI invariance | [`column_collapse/mpi_invariance.py`](column_collapse/mpi_invariance.py) | 1/2/4-rank `1x1x1`, `2x1x1`, `4x1x1` comparison on `config_a.toml` (`--features mpi_backend`) | every field at step 4000 within `1e-12`; final `profile_Linf ≤ 1e-6 m`, metric diffs `≤ 1e-6`, `max_t` rel diff `≤ 1e-4`; maximum speed reported only | step 4000 within `1.2e-24`; final values equal (`runout_n = 2.30`, `height_n = 1.07`) | **PASS** |
 | Constitutive ODE convergence | `cargo test --release -p soil_sph_constitutive` | Dunatunga & Kamrin (2015) App. B single-point return map vs. 4th-order RK4 reference | 1st-order convergence in `Δt`, separation `ρ < ρ_c → σ = 0`, elastic & steady-shear limits; rigid rotation against `R s Rᵀ`; transport coefficients against Chapman–Enskog and Enskog | 25/25 `soil_sph_constitutive` unit tests pass | **PASS** |
 | Narrow sub-domains | `cargo test -p soil_sph_core --features mpi_backend --test mpi_narrow_ranks` | 2 and 4 ranks equal 1 rank when a slab is narrower than the ghost cutoff | neighbour counts equal, fields within `1e-12` of the field maximum | 0 of 288 particles differ after 1 and 200 steps | **PASS** |
 | Beds on rough and smooth floors | `cargo test -p soil_sph_core --features mpi_backend --test mpi_floor_ranks` | 2 and 4 ranks equal 1 rank on a flat bed, at slope 0.40, and at slope 0.30 with `wall_friction = 0.25` | every field within `1e-9` of its largest value after 300 steps | largest difference `1.5e-28` | **PASS** |
@@ -52,34 +52,34 @@ extrapolation, or large plastic shear.
 `1x1x1`, `2x1x1`, and `4x1x1` x-decompositions (`mpirun -np {1,2,4}`).
 
 Tolerances:
-- `profile_Linf ≤ 1.0e-6 m`
-- scalar metrics (`front_reach`, `h_max`, `runout_n`, `height_n`) abs diff `≤ 1.0e-6`
-- `max_speed` rel diff `≤ 1.0e-4` (or `1e-9` abs)
-- `max_t` rel diff `≤ 1.0e-4` (or `1e-12` abs)
+- every particle field at step 4000: difference `≤ 1e-12` of the largest value in its group
+- final `profile_Linf ≤ 1.0e-6 m`
+- final scalar metrics (`front_reach`, `h_max`, `runout_n`, `height_n`) abs diff `≤ 1.0e-6`
+- final `max_t` rel diff `≤ 1.0e-4` (or `1e-12` abs)
+- final `max_speed`: reported, not gated
 
 | Ranks | Layout | `n_fluid` | run-out | height | `front_reach` (m) | `h_max` (m) | `profile_Linf` vs 1-rank | Result |
 |---:|---|---:|---:|---:|---:|---:|---:|---|
-| 1 | `1x1x1` | 300 | `2.30` | `1.06` | `0.081200` | `0.026500` | `0.000e+00 m` | reference |
-| 2 | `2x1x1` | 300 | `2.30` | `1.06` | `0.081200` | `0.026500` | `0.000e+00 m` | **FAIL** (`max_speed`) |
-| 4 | `4x1x1` | 300 | `2.30` | `1.06` | `0.081200` | `0.026500` | `0.000e+00 m` | **FAIL** (`max_speed`) |
+| 1 | `1x1x1` | 300 | `2.30` | `1.07` | `0.080300` | `0.026800` | `0.000e+00 m` | reference |
+| 2 | `2x1x1` | 300 | `2.30` | `1.07` | `0.080300` | `0.026800` | `0.000e+00 m` | **PASS** |
+| 4 | `4x1x1` | 300 | `2.30` | `1.07` | `0.080300` | `0.026800` | `0.000e+00 m` | **PASS** |
 
-Measured 2026-12-26 on `x86_64` Linux by running the three layouts directly. **FAIL** since the floor friction fix, for two reasons:
+Measured 2026-12-26 on `x86_64` Linux. **PASS.** The gate always runs all three layouts and compares ranks only; whether
+the deposit matches the experiments is judged by `sweep.py` (`config_a` misses that band).
 
-1. `config_a` now misses its run-out band (`2.30 < 2.40`) and exits non-zero, so the driver
-   stops at the first rank count and leaves the 2026-12-25 values in its CSV.
-2. Run directly, 1, 2 and 4 ranks give the same run-out, height, profile (`0.000e+00 m`),
-   front reach and `max_t`, but `max_speed` is `5.030e-2`, `5.034e-2` and `5.013e-2 m/s`,
-   outside the relative tolerance of `1e-4`.
+- Step 4000: every particle field agrees within `1.2e-24` of the largest value in its group
+  (limit `1e-12`).
+- End: run-out `2.30`, height `1.07`, `front_reach = 0.080300 m`, `h_max = 0.026800 m`, the
+  profile (`0.000e+00 m`) and `max_t = 4.759e-6 m²/s²` agree.
+- Final maximum speed: `4.567e-2 m/s` on all three. It is reported but not gated, because
+  round-off grows exponentially in the collapse: one rank with a velocity changed by
+  `1e-34 m/s` drifts from itself as fast as two ranks do.
 
-The speed difference is amplified round-off, not a rank error. With the old and the new wall
-law the first difference is about `10⁻³⁴ m/s`, in the thin `y` direction, and it grows
-exponentially. After 10,000 steps the velocities differ by at most `3e-9 m/s` with the old
-law and `7e-4 m/s` with the new one, and the positions by `1e-11 m` and `5e-7 m`.
+Leaving out the halo exchange after the wall update makes the step-4000 state differ by
+`0.49`, so the gate detects a real exchange error.
 
-`hydrostatic_column` and the Lube `a = 1` case give the same reported metrics on 1, 2 and 4
-ranks, except the Lube residual speed (`2.082e-3` on 1 rank, `2.085e-3 m/s` on 2 and 4).
-The 2026-12-25 values were `max_speed = 7.821e-2 m/s` and `max_t = 4.834e-6 m²/s²`, equal on
-all three layouts, recorded in
+Until 2026-12-25 the gate limited the final maximum speed to `1e-4` (relative) and stopped if
+`config_a` missed its run-out band. Results are recorded in
 [`column_collapse/plots/column_collapse_mpi_invariance.csv`](column_collapse/plots/column_collapse_mpi_invariance.csv).
 
 Differences between decompositions stay at round-off level at first by running
@@ -133,11 +133,11 @@ Measured 2026-12-26 on `x86_64` Linux:
 | Ranks | History rows | Snapshots | `n_mobile` | `t = 0` bit-identical | `t > 0` values bit-identical | max length diff | KE rel diff | Result |
 |---:|---:|---:|---:|---|---:|---:|---:|---|
 | 1 | 21 | 4 | 300 | yes | 254/254 | `0` | `0` | **PASS** |
-| 2 | 21 | 4 | 300 | yes | 254/254 | `0` | `1.2e-15` | **PASS** |
-| 4 | 21 | 4 | 300 | yes | 254/254 | `0` | `1.1e-15` | **PASS** |
+| 2 | 21 | 4 | 300 | yes | 254/254 | `0` | `9.1e-16` | **PASS** |
+| 4 | 21 | 4 | 300 | yes | 254/254 | `0` | `1.2e-15` | **PASS** |
 
-Derived on all three layouts: toe `0.04750 m`, `A_n = 0.7175`, `t_95 = 0.1000 s`
-(`0.7181` before the floor friction fix; `0.7369` was recorded earlier; the code before the stress fixes gives `0.7182`).
+Derived on all three layouts: toe `0.04750 m`, `A_n = 0.7150`, `t_95 = 0.1000 s`
+(`0.7181` before the granular wall update; `0.7369` was recorded earlier; the code before the stress fixes gives `0.7182`).
 The only non-bit-identical quantity is the kinetic energy, a per-rank sum
 whose summation order follows the decomposition; every max-reduced quantity is
 exactly invariant. Pass band: `t = 0` bit-identical (KE rel `≤ 1e-13`),

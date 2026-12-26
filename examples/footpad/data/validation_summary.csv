@@ -1,3 +1,3 @@
 case,expect,exit_code,n,r2,rise_pa,accepted
-positive,accept,0,0.74357001,0.94289525,1056.6667,False
-zero_g,reject,1,0.69399266,0.30694506,50.166667,False
+positive,accept,0,0.92054242,0.97815717,1166.5,True
+zero_g,reject,1,0.75121024,0.39217044,72.666667,False

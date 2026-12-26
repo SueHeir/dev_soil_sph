@@ -59,15 +59,15 @@ FULL_SWEEPS: list[Sweep] = [
 # Documented exclusions from green CI (still runnable via `--suite all`).
 DOCUMENTED_EXCLUSIONS: dict[str, str] = {
     "examples/column_collapse/sweep.py": (
-        "documented honest FAIL in examples/VALIDATION.md (a=1 run-out 1.15 < 1.20 "
-        "and height 0.72 < 0.75, a=2 run-out 2.30 < 2.40 at 5 mm and 2.10 < 2.40 "
-        "at 3.3 mm); retained outside green CI so it cannot be mistaken for a "
-        "regression (run with --suite all or directly)"
+        "documented honest FAIL in examples/VALIDATION.md (run-out below the band "
+        "at a=0.5 0.58 < 0.60, a=1 1.15 < 1.20, a=2 2.30 < 2.40 at 5 mm and "
+        "2.10 < 2.40 at 3.3 mm, a=3 3.90 < 3.95; a=1 height 0.72 < 0.75); "
+        "retained outside green CI so it cannot be mistaken for a regression (run with --suite all or directly)"
     ),
     "examples/bench_lube2005_granular_collapse/sweep.py": (
-        "documented honest FAIL in examples/VALIDATION.md (6/8 cases PASS; a=0.5 "
-        "misses runout 0.458 < 0.510 and duration 3.074 > 2.917; the negative "
-        "control is not rejected); "
+        "documented honest FAIL in examples/VALIDATION.md (5/8 cases PASS; a=0.5 "
+        "misses runout 0.375 < 0.510, a=1 misses runout 0.958 < 1.020 and a=7 "
+        "misses t_inf 6.433 < 6.548 on 2 ranks); "
         "retained outside green CI (run with --suite all or directly)"
     ),
     "examples/bench_spheric_test2/sweep.py": (

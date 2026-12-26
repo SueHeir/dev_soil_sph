@@ -54,8 +54,8 @@ timing conflicts and MPI neighbor-order drift.
   diffusion (`DELTA_SPH = 0.05` where `det(B_i) > 0.75`), Monaghan artificial
   viscosity (`AV = (0.08, 0.60)`), and Adami et al. (2012) hydrostatic
   pressure extrapolation on static frozen walls (`is_boundary == 1.0`) and driven rigid
-  boundaries (`is_boundary == 2.0`). Granular walls follow the μ(I) law for their shear
-  traction; `wall_friction` on a frozen block sets a smoother wall.
+  boundaries (`is_boundary == 2.0`). Granular walls carry their own μ(I)
+  stress; `wall_friction` on a frozen block sets a smoother wall.
 - **Two-branch constitutive law (`σ = σ_contact(Φ) + σ_KT(T, Φ)`):** below
   critical density `ρ_c = Φ_c ρ_s`, the enduring-contact branch disconnects
   (`p = 0, s = 0`; tension-free separation); above `ρ_c`, a weakly-compressible
@@ -98,10 +98,10 @@ non-zero when it leaves the documented pass band.
 | Gate | Example(s) | Independent reference / check | Current status |
 |---|---|---|---|
 | μ(I) return-map recovery | [`examples/simple_shear_mu_i`](examples/simple_shear_mu_i/README.md) | Jop, Forterre & Pouliquen 2006; GDR MiDi 2004 | **PASS**: fitted `mu_s = 0.38001`, `mu_2 = 0.63985`, `I_0 = 0.28042` against glass-bead constants. |
-| Hydrostatic stability | [`examples/hydrostatic_column`](examples/hydrostatic_column/README.md) | Bui, Fukagawa, Sako & Ohno 2008 tensile-instability criterion | **PASS**: hydrostatic gradient ratio `0.9896` within `[0.7, 1.3] × (−ρg)` (above `0.9800` floor), strictly compressive (`p_min = +43.98 Pa`), density spread `0.018%`. |
-| Footpad bearing/sinkage | [`examples/footpad`](examples/footpad/README.md) | Bekker/Wong pressure-sinkage; independent DIRT DEM plate-sinkage benchmark | **FAIL**: seated branch `n = 0.744 < 0.824` (`R² = 0.943`, rise `1056.7 Pa`); zero-gravity control is rejected. The earlier PASS (`0.970`) depended on the seating depth, start and plate speed (2026-12-26). |
-| Column collapse aspect sweep | [`examples/column_collapse`](examples/column_collapse/README.md) | Lube/Lajeunesse 2005 via Lagrée, Staron & Popinet 2011 | **FAIL**: `a = 0.5` (`0.63`), `a = 2` `config_c` (`3.30`), `a = 3` (`4.10`), `a = 6` (`7.50`), and wrong-physics negative control PASS; `a = 1` run-out (`1.15 < 1.20`) and height (`0.72 < 0.75`), and `a = 2` run-out at `config_a` (`2.30 < 2.40`) and `config_b` (`2.10 < 2.40`) FAIL (2026-12-26). |
-| Rest-state & MPI verification | [`examples/rest_state`](examples/rest_state/README.md), [`examples/column_collapse/mpi_invariance.py`](examples/column_collapse/mpi_invariance.py) | Numerical equilibrium & 1/2/4-rank MPI invariance (`examples/VERIFICATION.md`) | Rest state **PASS** (`4.735e-15 m/s`). Rank gate **FAIL**: profiles on `1x1x1`, `2x1x1`, `4x1x1` agree to `0.000e+00 m`, but `config_a` misses its run-out band and the maximum speed differs by up to `3.4e-3` (relative) from round-off growth (2026-12-26). |
+| Hydrostatic stability | [`examples/hydrostatic_column`](examples/hydrostatic_column/README.md) | Bui, Fukagawa, Sako & Ohno 2008 tensile-instability criterion | **PASS**: hydrostatic gradient ratio `0.9957` within `[0.7, 1.3] × (−ρg)` (above `0.9800` floor), strictly compressive (`p_min = +43.81 Pa`), density spread `0.018%`. |
+| Footpad bearing/sinkage | [`examples/footpad`](examples/footpad/README.md) | Bekker/Wong pressure-sinkage; independent DIRT DEM plate-sinkage benchmark | **PASS**: seated branch `n = 0.921`, `R² = 0.978`, rise `1166.5 Pa`; zero-gravity control is rejected. Weak evidence: a settled start or finer spacing fails (2026-12-26). |
+| Column collapse aspect sweep | [`examples/column_collapse`](examples/column_collapse/README.md) | Lube/Lajeunesse 2005 via Lagrée, Staron & Popinet 2011 | **FAIL**: `a = 2` `config_c` (`3.10`), `a = 6` (`7.50`), and wrong-physics negative control PASS; run-out is below the band at `a = 0.5` (`0.58 < 0.60`), `a = 1` (`1.15 < 1.20`, and height `0.72 < 0.75`), `a = 2` `config_a` (`2.30 < 2.40`) and `config_b` (`2.10 < 2.40`), and `a = 3` (`3.90 < 3.95`) (2026-12-26). |
+| Rest-state & MPI verification | [`examples/rest_state`](examples/rest_state/README.md), [`examples/column_collapse/mpi_invariance.py`](examples/column_collapse/mpi_invariance.py) | Numerical equilibrium & 1/2/4-rank MPI invariance (`examples/VERIFICATION.md`) | **PASS**: rest state `4.735e-15 m/s`; `1x1x1`, `2x1x1`, `4x1x1` on `config_a` agree within `1.2e-24` in every field at step 4000 and to `0.000e+00 m` in the final profile. |
 
 Run the checked-in validation harness:
 
