@@ -91,6 +91,44 @@ fn expect_reject(config: &Config) -> bool {
         == Some("reject")
 }
 
+/// Step at which `[validation] state_step` asks for a full particle state.
+fn state_step(config: &Config) -> Option<u64> {
+    let validation = config.table.get("validation")?.as_table()?;
+    validation.get("state_step")?.as_integer()?.try_into().ok()
+}
+
+/// Write every particle field with round-trip precision to `<output>/state_r<rank>.csv`.
+fn write_state(
+    atoms: Res<Atom>,
+    registry: Res<AtomDataRegistry>,
+    comm: Res<CommResource>,
+    config: Res<Config>,
+    input: Res<Input>,
+    mut step: Local<u64>,
+) {
+    *step += 1;
+    if state_step(&config) != Some(*step) {
+        return;
+    }
+    let sph = registry.expect::<SphAtom>("write_state");
+    let mut text = String::from("tag,x,y,z,vx,vy,vz,fx,fy,fz,rho,T,p,sxx,syy,szz,sxy,sxz,syz\n");
+    for i in 0..atoms.nlocal() as usize {
+        text += &atoms.tag[i].to_string();
+        let vectors = atoms.pos[i]
+            .iter()
+            .chain(&atoms.vel[i])
+            .chain(&atoms.force[i]);
+        let scalars = [sph.density[i], sph.temperature[i], sph.pressure[i]];
+        for value in vectors.chain(&scalars).chain(&sph.dev_stress[i]) {
+            text += &format!(",{value:e}");
+        }
+        text.push('\n');
+    }
+    let dir = input.output_dir.as_deref().expect("state_step needs [output] dir");
+    let path = format!("{dir}/state_r{}.csv", comm.rank());
+    std::fs::write(&path, text).unwrap_or_else(|e| panic!("cannot write {path}: {e}"));
+}
+
 fn runout_band(a: f64) -> (f64, f64) {
     if (a - 2.0).abs() < 1.0e-9 {
         return (2.40, 3.60);
@@ -148,6 +186,14 @@ fn main() {
                 .collect()
         });
         dump.register_vector("velocity", |a, _r| a.vel[..a.nlocal() as usize].to_vec());
+    }
+
+    let wants_state = state_step(&app.get_resource_ref::<Config>().expect("Config")).is_some();
+    if wants_state {
+        app.add_update_system(
+            write_state.after("sph_freeze"),
+            ParticleSimScheduleSet::PostForce,
+        );
     }
 
     // Deposit diagnostics reduced across MPI ranks inside a resource-aware

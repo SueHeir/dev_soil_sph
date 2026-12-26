@@ -1,10 +1,16 @@
 #!/usr/bin/env python3
 """MPI 1/2/4-rank invariance gate for granular column collapse (config_a).
 
-Builds `column_collapse` with `--features mpi_backend`, runs 1-, 2-, and 4-rank
-x-decompositions (`1x1x1`, `2x1x1`, `4x1x1`) of `config_a.toml`, and verifies
-that the deposit profile, run-out, height, front reach, fluid particle count,
-max speed, and max granular temperature are invariant across rank counts.
+Builds `column_collapse` with `--features mpi_backend`, always runs the 1-, 2-, and
+4-rank x-decompositions (`1x1x1`, `2x1x1`, `4x1x1`) of `config_a.toml`, and compares:
+
+- every particle field at step 4000, while round-off differences are still tiny;
+- the final deposit profile, run-out, height, front reach and granular temperature.
+
+The final maximum speed is reported but not gated: round-off grows exponentially in the
+collapse, so one rank with a 1e-34 m/s nudge differs from itself as much as two ranks do.
+Whether the deposit matches the experiments is judged by `sweep.py`, not here, so a case
+that finishes outside its reference band still has its ranks compared.
 """
 
 from __future__ import annotations
@@ -36,8 +42,16 @@ RANK_LAYOUTS = [
 # point summation-order differences in neighbor sums).
 PROFILE_LINF_TOL = 1.0e-6   # m
 METRIC_ABS_TOL = 1.0e-6     # m or dimensionless
-SPEED_REL_TOL = 1.0e-4      # relative (or 1e-9 abs)
 TEMP_REL_TOL = 1.0e-4       # relative (or 1e-12 abs)
+STATE_STEP = 4000
+STATE_REL_TOL = 1.0e-12     # of the largest value in the same group of columns
+# Columns of `state_r<rank>.csv` after the tag: position, velocity, force, density,
+# temperature, pressure, deviatoric stress. A component that vanishes by symmetry is
+# round-off, so it is judged against its whole vector.
+STATE_GROUPS = [(0, 3), (3, 6), (6, 9), (9, 10), (10, 11), (11, 12), (12, 18)]
+
+# `column_collapse` exits 0 inside and 1 outside its reference band; anything else is a crash.
+FINISHED_EXIT_CODES = (0, 1)
 
 
 def make_config(base_text: str, px: int, py: int, pz: int, out_dir: Path) -> str:
@@ -48,7 +62,38 @@ def make_config(base_text: str, px: int, py: int, pz: int, out_dir: Path) -> str
     # Disable trajectory dumps during the invariance gate to keep I/O fast and
     # avoid multi-rank dump file collisions.
     text = re.sub(r"interval\s*=\s*\d+", "interval = 0", text)
-    return text
+    return f"{text}\n[validation]\nstate_step = {STATE_STEP}\n"
+
+
+def load_state(out_dir: Path, ranks: int) -> dict[int, list[float]]:
+    """Merge the per-rank `state_r<rank>.csv` files into tag -> field values."""
+    state: dict[int, list[float]] = {}
+    for rank in range(ranks):
+        with (out_dir / f"state_r{rank}.csv").open(newline="", encoding="utf-8") as handle:
+            for row in list(csv.reader(handle))[1:]:
+                tag = int(row[0])
+                if tag in state:
+                    raise RuntimeError(f"tag {tag} is owned by two ranks")
+                state[tag] = [float(value) for value in row[1:]]
+    return state
+
+
+def state_difference(ref: dict[int, list[float]], other: dict[int, list[float]]) -> float:
+    """Largest difference in any group of columns, relative to its largest value."""
+    if not ref or ref.keys() != other.keys():
+        return math.inf
+    worst = 0.0
+    for lo, hi in STATE_GROUPS:
+        scale = max(abs(x) for values in ref.values() for x in values[lo:hi])
+        diffs = [
+            abs(a - b)
+            for tag, values in ref.items()
+            for a, b in zip(values[lo:hi], other[tag][lo:hi], strict=True)
+        ]
+        if scale == 0.0 or not all(math.isfinite(d) for d in diffs):
+            return math.inf
+        worst = max(worst, max(diffs) / scale)
+    return worst
 
 
 def parse_stdout(stdout: str) -> dict[str, float]:
@@ -108,6 +153,7 @@ def main() -> int:
     scratch_parent.mkdir(parents=True, exist_ok=True)
     results: list[dict[str, float | int | str]] = []
     profiles: dict[int, list[tuple[float, float]]] = {}
+    states: dict[int, dict[int, list[float]]] = {}
 
     with tempfile.TemporaryDirectory(prefix="mpi_inv_", dir=scratch_parent) as tmp:
         tmp_path = Path(tmp)
@@ -120,7 +166,7 @@ def main() -> int:
             cmd = [mpirun, "-np", str(np_ranks), str(binary), str(cfg_path)]
             print(f"=== MPI np={np_ranks} ({px}x{py}x{pz}) ===", flush=True)
             proc = subprocess.run(cmd, cwd=ROOT, capture_output=True, text=True)
-            if proc.returncode != 0:
+            if proc.returncode not in FINISHED_EXIT_CODES or "result ===" not in proc.stdout:
                 print(proc.stdout)
                 print(proc.stderr, file=sys.stderr)
                 print(f"FAIL: MPI np={np_ranks} exited with {proc.returncode}")
@@ -129,6 +175,7 @@ def main() -> int:
             metrics = parse_stdout(proc.stdout)
             prof = load_profile(out_dir / "profile.csv")
             profiles[np_ranks] = prof
+            states[np_ranks] = load_state(out_dir, np_ranks)
             results.append({"np": np_ranks, "layout": f"{px}x{py}x{pz}", **metrics})
             print(
                 f"  n_fluid={int(metrics['n_fluid'])} runout_n={metrics['runout_n']:.2f} "
@@ -157,6 +204,7 @@ def main() -> int:
             "profile_linf_diff_vs_1",
             "front_reach_diff_vs_1",
             "h_max_diff_vs_1",
+            f"state_rel_diff_step{STATE_STEP}_vs_1",
             "status",
             "host",
         ])
@@ -169,7 +217,7 @@ def main() -> int:
             runout_diff = abs(float(row["runout_n"]) - float(ref["runout_n"]))
             height_diff = abs(float(row["height_n"]) - float(ref["height_n"]))
             speed_diff = abs(float(row["max_speed"]) - float(ref["max_speed"]))
-            speed_ok = speed_diff <= max(1.0e-9, SPEED_REL_TOL * max(float(ref["max_speed"]), 1.0e-12))
+            state_diff = state_difference(states[1], states[np_ranks])
             t_diff = abs(float(row["max_t"]) - float(ref["max_t"]))
             t_ok = t_diff <= max(1.0e-12, TEMP_REL_TOL * max(float(ref["max_t"]), 1.0e-12))
 
@@ -180,7 +228,7 @@ def main() -> int:
                 and hmax_diff <= METRIC_ABS_TOL
                 and runout_diff <= METRIC_ABS_TOL
                 and height_diff <= METRIC_ABS_TOL
-                and speed_ok
+                and state_diff <= STATE_REL_TOL
                 and t_ok
             )
             if not ok:
@@ -199,13 +247,15 @@ def main() -> int:
                 f"{prof_diff:.3e}",
                 f"{front_diff:.3e}",
                 f"{hmax_diff:.3e}",
+                f"{state_diff:.3e}",
                 status,
                 f"{platform.machine()} {platform.system()}",
             ])
             print(
                 f"np={np_ranks} vs np=1: profile_Linf={prof_diff:.3e} m, "
                 f"front_diff={front_diff:.3e} m, h_max_diff={hmax_diff:.3e} m, "
-                f"speed_diff={speed_diff:.3e}, T_diff={t_diff:.3e} -> {status}"
+                f"T_diff={t_diff:.3e}, state_rel_diff(step {STATE_STEP})={state_diff:.1e} "
+                f"-> {status}; max speed differs by {speed_diff:.3e} m/s (not gated)"
             )
 
     if all_ok:
