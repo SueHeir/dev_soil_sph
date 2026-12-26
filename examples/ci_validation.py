@@ -6,7 +6,7 @@ Follows the DIRT `examples/ci_validation.py` pattern:
                    `sdf_wall_verify/sweep.py` runs here with `--no-mpi`)
 - `--suite full`:  all green gates including the MPI 1/2/4-rank invariance gate
 - `--suite all`:   includes the documented honest-FAIL `column_collapse/sweep.py`
-                   (exits non-zero while `a=1` deposit height remains `0.69 < 0.75`)
+                   (exits non-zero while `a=1` deposit height remains `0.72 < 0.75`)
 - `--list`:        lists selected drivers, documented exclusions, and manifest accounting
 
 Every `examples/**/sweep.py` must be registered in a green tier or in
@@ -59,14 +59,15 @@ FULL_SWEEPS: list[Sweep] = [
 # Documented exclusions from green CI (still runnable via `--suite all`).
 DOCUMENTED_EXCLUSIONS: dict[str, str] = {
     "examples/column_collapse/sweep.py": (
-        "documented honest FAIL in examples/VALIDATION.md (a=1 deposit height "
-        "0.69 < 0.75, a=2 medium-resolution run-out 2.30 < 2.40, a=6 run-out "
-        "7.90 > 7.59); retained outside green CI so it cannot be mistaken for a "
+        "documented honest FAIL in examples/VALIDATION.md (a=1 run-out 1.15 < 1.20 "
+        "and height 0.72 < 0.75, a=2 run-out 2.30 < 2.40 at 5 mm and 2.10 < 2.40 "
+        "at 3.3 mm); retained outside green CI so it cannot be mistaken for a "
         "regression (run with --suite all or directly)"
     ),
     "examples/bench_lube2005_granular_collapse/sweep.py": (
         "documented honest FAIL in examples/VALIDATION.md (6/8 cases PASS; a=0.5 "
-        "6-layer shallow column misses runout 0.458 < 0.510 and a=7 misses t_inf 6.505 < 6.548); "
+        "misses runout 0.458 < 0.510 and duration 3.074 > 2.917; the negative "
+        "control is not rejected); "
         "retained outside green CI (run with --suite all or directly)"
     ),
     "examples/bench_spheric_test2/sweep.py": (

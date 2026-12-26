@@ -1,9 +1,9 @@
 config,n_fluid,runout_n,runout_band,height_n,height_band,max_speed,max_t,exit_code,result,host
-config_sweep_a0p5.toml,1200,0.73,"0.60,1.10",0.50,"0.38,0.62",2.168e-2,1.368e-6,0,PASS,x86_64 Linux
-config_sweep_a1.toml,600,1.35,"1.20,2.20",0.69,"0.75,1.25",1.928e-2,1.654e-6,1,FAIL,x86_64 Linux
-config_a.toml,300,2.50,"2.40,3.60",0.99,"0.80,1.70",7.821e-2,4.834e-6,0,PASS,x86_64 Linux
-config_b.toml,900,2.30,"2.40,3.60",0.95,"0.80,1.70",8.023e-2,1.246e-5,1,FAIL,x86_64 Linux
-config_c.toml,2400,3.30,"2.40,3.60",0.99,"0.80,1.70",7.092e-2,1.747e-5,0,PASS,x86_64 Linux
-config_sweep_a3.toml,450,4.10,"3.95,4.78",1.17,"0.95,2.02",4.369e-2,6.182e-6,0,PASS,x86_64 Linux
-config_sweep_a6.toml,900,7.90,"6.27,7.59",1.52,"1.22,2.66",2.717e-2,3.897e-6,1,FAIL,x86_64 Linux
-config_negctl.toml,300,-0.10,"2.40,3.60",2.00,"0.80,1.70",8.097e-4,6.093e-8,0,PASS,x86_64 Linux
+config_sweep_a0p5.toml,1200,0.63,"0.60,1.10",0.50,"0.38,0.62",4.046e-3,1.204e-6,0,PASS,x86_64 Linux
+config_sweep_a1.toml,600,1.15,"1.20,2.20",0.72,"0.75,1.25",6.189e-3,1.163e-6,1,FAIL,x86_64 Linux
+config_a.toml,300,2.30,"2.40,3.60",1.06,"0.80,1.70",5.030e-2,3.356e-6,1,FAIL,x86_64 Linux
+config_b.toml,900,2.10,"2.40,3.60",0.99,"0.80,1.70",4.895e-2,7.984e-6,1,FAIL,x86_64 Linux
+config_c.toml,2400,3.30,"2.40,3.60",1.01,"0.80,1.70",4.795e-2,1.468e-5,0,PASS,x86_64 Linux
+config_sweep_a3.toml,450,4.10,"3.95,4.78",1.23,"0.95,2.02",2.244e-2,4.256e-6,0,PASS,x86_64 Linux
+config_sweep_a6.toml,900,7.50,"6.27,7.59",1.56,"1.22,2.66",1.445e-2,2.112e-6,0,PASS,x86_64 Linux
+config_negctl.toml,300,-0.10,"2.40,3.60",2.00,"0.80,1.70",3.487e-2,4.093e-7,0,PASS,x86_64 Linux

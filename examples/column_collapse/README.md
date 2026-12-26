@@ -29,23 +29,26 @@ from the emitted deposit profiles versus the Lube/Lajeunesse/LSP pass bands.
 The `a=2` gate keeps the original bands unchanged: run-out `[2.40, 3.60]` and
 height `[0.80, 1.70]`.
 
-Current sweep result: `sweep.py` re-run 2026-12-25 on `x86_64` Linux after the
-stress-rotation and kinetic-theory fixes. **The sweep exits non-zero (FAIL).** 4/6
-plotted cases PASS (`a=0.5`, `a=2`, `a=3`, `a=2 negctl`) and 2/6 FAIL: `a=1` height
-`0.69 < 0.75` as before, and `a=6` run-out `7.90 > 7.59`, which was `7.50` PASS. The
-`a=2` resolution study also still **FAILS** at `config_b` (3.3 mm, `2.30 < 2.40`). No band
-is changed.
+Current sweep result: `sweep.py` re-run 2026-12-26 on `x86_64` Linux after the floor
+friction fix. **The sweep exits non-zero (FAIL).** 4/6 plotted cases PASS (`a=0.5`, `a=3`,
+`a=6`, `a=2 negctl`) and 2/6 FAIL: `a=1` run-out `1.15 < 1.20` and height `0.72 < 0.75`, and
+`a=2` run-out `2.30 < 2.40`, which was `2.50` PASS. `a=6` run-out is `7.50`, which was `7.90`
+FAIL. In the `a=2` resolution study `config_b` still **FAILS** (3.3 mm, `2.10 < 2.40`). No
+band is changed.
 
-With the seed temperature changed by 0.01 %, 0.1 % and ±1 %, the run-out is `7.10 / 7.10
-/ 7.50 / 7.90` before the stress fixes and `7.50 / 7.50 / 7.30 / 7.30` after, so the
-nominal verdict at `a=6` is within the scatter of the case. Previous code and previous
-records otherwise agree on this platform.
+The floor now supplies its full friction, so coarse, thin deposits stop earlier. At 3.3 and
+2.5 mm the `a=1` run-out is `1.27` and `1.65` (in band), and at 2.5 mm the `a=2` run-out is
+`3.30` with either wall law. [`../VALIDATION.md`](../VALIDATION.md), section 4, has the
+repeats and the base friction of the reference experiments.
+
+At `a=6` the verdict is within the scatter of the case: seed temperatures changed by up to
+1 % moved the run-out between `7.10` and `7.90` before this change.
 
 Every case's own metrics and exit code are in
 [`plots/column_collapse_sweep_cases.csv`](plots/column_collapse_sweep_cases.csv); the
 plotted metrics are in
-[`plots/column_collapse_results.csv`](plots/column_collapse_results.csv). For `a=1` the
-two files give run-out `1.35` and `1.45`, one profile bin apart; both are in band.
+[`plots/column_collapse_results.csv`](plots/column_collapse_results.csv). For `a=0.5` the
+two files give run-out `0.63` and `0.62`; both are in band.
 
 Under Python 3.9 `sweep.py` reads TOML through
 [`../toml_compat.py`](../toml_compat.py) (`tomllib` → `tomli` → a strict
@@ -56,23 +59,22 @@ evaluated from the CSVs.
 
 | Case | expectation | run-out band | measured run-out | height band | measured height | result |
 |---|---|---:|---:|---:|---:|---|
-| `a=0.5` | positive experiment | `[0.60, 1.10]` | `0.73` (`0.72` CSV) | `[0.38, 0.62]` | `0.50` | PASS |
-| `a=1` | positive experiment | `[1.20, 2.20]` | `1.35` (`1.45` CSV) | `[0.75, 1.25]` | `0.69` | **FAIL** |
-| `a=2` (`config_a`, 5.0 mm) | accept | `[2.40, 3.60]` | `2.50` | `[0.80, 1.70]` | `0.99` | PASS |
-| `a=2` (`config_b`, 3.3 mm, not plotted) | accept | `[2.40, 3.60]` | `2.30` | `[0.80, 1.70]` | `0.95` | **FAIL** |
-| `a=2` (`config_c`, 2.5 mm, not plotted) | accept | `[2.40, 3.60]` | `3.30` | `[0.80, 1.70]` | `0.99` | PASS |
-| `a=3` | accept | `[3.95, 4.78]` | `4.10` | `[0.95, 2.02]` | `1.17` | PASS |
-| `a=6` | positive experiment | `[6.27, 7.59]` | `7.90` | `[1.22, 2.66]` | `1.52` | **FAIL** |
+| `a=0.5` | positive experiment | `[0.60, 1.10]` | `0.63` (`0.62` CSV) | `[0.38, 0.62]` | `0.50` | PASS |
+| `a=1` | positive experiment | `[1.20, 2.20]` | `1.15` | `[0.75, 1.25]` | `0.72` | **FAIL** |
+| `a=2` (`config_a`, 5.0 mm) | accept | `[2.40, 3.60]` | `2.30` | `[0.80, 1.70]` | `1.06` | **FAIL** |
+| `a=2` (`config_b`, 3.3 mm, not plotted) | accept | `[2.40, 3.60]` | `2.10` | `[0.80, 1.70]` | `0.99` | **FAIL** |
+| `a=2` (`config_c`, 2.5 mm, not plotted) | accept | `[2.40, 3.60]` | `3.30` | `[0.80, 1.70]` | `1.01` | PASS |
+| `a=3` | accept | `[3.95, 4.78]` | `4.10` | `[0.95, 2.02]` | `1.23` | PASS |
+| `a=6` | positive experiment | `[6.27, 7.59]` | `7.50` | `[1.22, 2.66]` | `1.56` | PASS |
 | `a=2` negative control | reject | `[2.40, 3.60]` | `-0.10` | `[0.80, 1.70]` | `2.00` | PASS by rejection |
 
 Root causes fixed in `soil_sph_physics` / `soil_sph_atom` / `examples/column_collapse`:
 1. **Frozen-floor continuity-density ratcheting**: integrating `dρ/dt` on rigid
    floor particles drove spurious `~27 kPa` pressure spikes under `a=6`,
    levitating the front and disconnecting its μ(I) friction (`8.70` over-run).
-   Replaced with Adami et al. (2012) hydrostatic pressure/stress extrapolation,
-   symmetric short-range non-penetration repulsion (`r < 0.769 h`), and
-   hemisphere-scaled Coulomb basal friction (`0.15 μ_s`) on disconnected
-   (`ρ < ρ_c`) fluid-boundary pairs (all allocation-free SoA).
+   Replaced with Adami et al. (2012) hydrostatic pressure extrapolation, a floor
+   shear traction from the μ(I) return map at the extrapolated pressure, and symmetric
+   short-range non-penetration repulsion (`r < 0.769 h`).
 2. **Excessive Monaghan artificial viscosity**: `AV_ALPHA = 1.0, AV_BETA = 2.0`
    exceeded the `α_Π ≈ 0.1` target by 10x and scaled as
    `a^(-3/2)`, strangling `a=0.5` and `a=1`. Lowered to `0.08 / 0.60` alongside
@@ -99,23 +101,25 @@ source ~/projects/.build-env
 $BENCH_PYTHON examples/column_collapse/mpi_invariance.py
 ```
 
-Measured 2026-12-25 on `x86_64` Linux:
-**PASS** across 1, 2, and 4 ranks with **`0.000e+00`** difference on
-`profile_Linf`, `front_reach`, `h_max`, `max_speed`, and `max_t`
-(`n_fluid = 300`, `runout_n = 2.50`, `height_n = 0.99`,
-`front_reach = 0.087900 m`, `h_max = 0.024800 m`, `max_speed = 7.821e-2 m/s`,
-`max_t = 4.834e-6 m²/s²`). Fixed by moving `sph_conduction` before
-`sph_integrate_density` (so local and ghost neighbors read the same step-start
-`ρ^n`) and using allocation-free register Neumaier compensated summation across
-all four SPH gather passes. Summary CSV:
-`plots/column_collapse_mpi_invariance.csv`.
+Measured 2026-12-26 on `x86_64` Linux: **FAIL** since the floor friction fix, for two reasons:
+
+1. `config_a` now misses its run-out band (`2.30 < 2.40`) and exits non-zero, so the driver
+   stops at the first rank count and leaves the 2026-12-25 values in its CSV.
+2. Run directly, 1, 2 and 4 ranks give the same run-out, height, profile (`0.000e+00 m`),
+   front reach and `max_t`, but `max_speed` is `5.030e-2`, `5.034e-2` and `5.013e-2 m/s`,
+   outside the relative tolerance of `1e-4`.
+
+The speed difference is amplified round-off, not a rank error. With the old and the new wall
+law the first difference is about `10⁻³⁴ m/s`, in the thin `y` direction, and it grows
+exponentially. After 10,000 steps the velocities differ by at most `3e-9 m/s` with the old
+law and `7e-4 m/s` with the new one, and the positions by `1e-11 m` and `5e-7 m`.
 
 ## Follow-up physics ablations on `a=1` deposit height
 
 *Historical record.* The numbers in this section were measured during the
 ablation campaign and are kept as written. Current `main` does not reproduce
-all of them: `config_b` now gives `2.30` (FAIL, not `2.50`) and `a=6` gives
-`7.90` (FAIL, not `7.10`). See the current sweep result above.
+all of them: `config_a` now gives `2.30` and `config_b` `2.10` (both FAIL, not `2.50`), and
+`a=6` gives `7.50` (not `7.10`). See the current sweep result above.
 
 Controlled ablations on `mini-1` and `mini-2` (`aarch64-apple-darwin`)
 investigated the `0.06 L0` height shortfall at `a=1` (`0.69` vs `[0.75, 1.25]`):
