@@ -65,6 +65,7 @@ fn insert_particle(
     h: f64,
     is_boundary: f64,
     boundary_vel: [f64; 3],
+    wall_friction: f64,
     mat_idx: u32,
     tag: u32,
 ) {
@@ -107,6 +108,8 @@ fn insert_particle(
     sph.bnd_s_num[i] = [0.0; 6];
     sph.bnd_v_num[i] = [0.0; 3];
     sph.bnd_n_num[i] = [0.0; 3];
+    sph.wall_friction[i] = wall_friction;
+    sph.wall_normal[i] = [0.0; 3];
     sph.bnd_visc_vel[i] = boundary_vel;
     sph.grad_rho[i] = [0.0; 3];
     sph.grad_rho_next[i] = [0.0; 3];
@@ -165,6 +168,18 @@ pub fn sph_insert_atoms(
         } else {
             0.0
         };
+
+        let wall_friction = ins.wall_friction.unwrap_or(0.0);
+        if let Some(mu_w) = ins.wall_friction {
+            let granular = matches!(model, ConstitutiveModel::Granular(_));
+            if !(mu_w > 0.0 && mu_w.is_finite() && granular && is_boundary > 0.5) {
+                eprintln!(
+                    "ERROR: wall_friction = {mu_w} in [[sph.insert]] must be positive, on a \
+                     block with frozen = true and a granular material."
+                );
+                std::process::exit(1);
+            }
+        }
 
         let xs = lattice_axis(ins.region_min[0], ins.region_max[0], ins.spacing);
         let ys = lattice_axis(ins.region_min[1], ins.region_max[1], ins.spacing);
@@ -230,6 +245,7 @@ pub fn sph_insert_atoms(
                             h,
                             is_boundary,
                             bvel,
+                            wall_friction,
                             mat_idx as u32,
                             tag,
                         );

@@ -134,6 +134,12 @@ pub struct SphAtom {
     /// Boundary-extrapolation scratch: wall normal direction `Σ_f ∇W_wf`; reset each step.
     #[zero]
     pub bnd_n_num: Vec<[f64; 3]>,
+    /// Wall friction coefficient `μ_w` of a boundary particle; `0.0` = as rough as the bed.
+    #[forward]
+    pub wall_friction: Vec<f64>,
+    /// Unit wall normal of a boundary particle with `wall_friction > 0`, otherwise zero.
+    #[forward]
+    pub wall_normal: Vec<[f64; 3]>,
     /// Adami et al. (2012) Eq. (22) extrapolated no-slip dummy velocity
     /// `ṽ_w = 2 v_w − ⟨v_f⟩` for boundary particles, used by the Morris viscous
     /// force on fluid–boundary pairs. Forwarded to ghosts so multi-rank MPI
@@ -193,6 +199,8 @@ impl SphAtom {
             bnd_s_num: Vec::new(),
             bnd_v_num: Vec::new(),
             bnd_n_num: Vec::new(),
+            wall_friction: Vec::new(),
+            wall_normal: Vec::new(),
             bnd_visc_vel: Vec::new(),
             grad_rho: Vec::new(),
             grad_rho_next: Vec::new(),
@@ -289,6 +297,10 @@ pub struct SphInsertConfig {
     /// granular column before gate lift). Default false (uniform `rest_density`).
     #[serde(default)]
     pub hydrostatic_init: Option<bool>,
+    /// Coulomb friction coefficient `μ_w > 0` of a frozen granular block, for walls smoother
+    /// than the bed. Default: the wall is as rough as the bed and follows its μ(I) law.
+    #[serde(default)]
+    pub wall_friction: Option<f64>,
 }
 
 /// A single Newtonian weakly-compressible fluid from `[[sph.fluids]]`.

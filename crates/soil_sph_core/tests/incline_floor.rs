@@ -69,7 +69,7 @@ fn downslope_velocity(app: &App) -> (f64, f64) {
 }
 
 /// Settle `layers` parcels flat, tilt gravity, both damped, then release for `FREE_STEPS`.
-fn incline(layers: usize, slope: f64) -> Outcome {
+fn incline(layers: usize, slope: f64, wall: &str) -> Outcome {
     let width = WIDTH as f64 * DX;
     let height = layers as f64 * DX;
     let config = format!(
@@ -106,6 +106,7 @@ region_min = [0.0, 0.0, -0.015]
 region_max = [{width}, {width}, 0.0]
 spacing = {DX}
 frozen = true
+{wall}
 [[sph.insert]]
 material = "glass"
 region_min = [0.0, 0.0, 0.0]
@@ -172,7 +173,7 @@ dt = {DT:e}
 #[test]
 fn thin_bed_holds_below_the_friction_limit() {
     for (layers, slope) in [(3, 0.30), (3, 0.37), (6, 0.36)] {
-        let out = incline(layers, slope);
+        let out = incline(layers, slope, "");
         assert!(
             out.slip.abs() < 1.0e-4 && out.mean.abs() < 1.0e-4,
             "{layers} layers at slope {slope}: floor slip {:.2e} m/s, mean {:.2e} m/s",
@@ -190,7 +191,7 @@ fn thin_bed_holds_below_the_friction_limit() {
 #[test]
 fn thin_bed_flows_above_the_friction_limit() {
     for (layers, slope) in [(3, 0.40), (6, 0.40)] {
-        let out = incline(layers, slope);
+        let out = incline(layers, slope, "");
         let free_fall = G * (slope - MU_S) * FREE_STEPS as f64 * DT;
         assert!(
             out.gain > 0.2 * free_fall && out.gain < free_fall,
@@ -203,4 +204,31 @@ fn thin_bed_flows_above_the_friction_limit() {
             out.traction_ratio
         );
     }
+}
+
+#[test]
+fn smooth_floor_slips_at_its_own_friction_limit() {
+    let mu_w = 0.25;
+    let wall = format!("wall_friction = {mu_w}");
+    let held = incline(3, 0.24, &wall);
+    assert!(
+        held.slip.abs() < 1.0e-4 && held.mean.abs() < 1.0e-4,
+        "slope 0.24: floor slip {:.2e} m/s, mean {:.2e} m/s",
+        held.slip,
+        held.mean
+    );
+    let slope = 0.30;
+    let slid = incline(3, slope, &wall);
+    let free_fall = G * (slope - mu_w) * FREE_STEPS as f64 * DT;
+    assert!(
+        slid.gain > 0.5 * free_fall && slid.gain < 1.1 * free_fall,
+        "slope {slope}: gained {:.2e} m/s, frictional limit {free_fall:.2e} m/s",
+        slid.gain
+    );
+    assert!(
+        slid.slip > 0.8 * slid.mean,
+        "slope {slope}: floor slip {:.2e} m/s, mean {:.2e} m/s",
+        slid.slip,
+        slid.mean
+    );
 }

@@ -41,7 +41,8 @@
 //!   and driven / 6-DOF moving rigid boundaries (`is_boundary == 2.0`) use Adami
 //!   et al. (2012) Eq. (27) generalized hydrostatic extrapolation with boundary
 //!   acceleration `a_w`: `p_w = max(0, Σ_f (p_f + ρ_f (g − a_w)·r_wf) W_wf / Σ_f W_wf)`.
-//!   The shear traction on granular walls follows the μ(I) return map at `p_w`.
+//!   The shear traction on granular walls follows the μ(I) return map at `p_w`; a wall with
+//!   `wall_friction = μ_w` also limits it to `μ_w` times the normal pressure.
 //! - **6-DOF rigid-body coupling:** [`SphRigidBodyPlugin`] integrates arbitrary
 //!   3×3-inertia rigid bodies with unit quaternions, couples hydrodynamic/granular
 //!   reaction forces and torques from `is_boundary == 2.0` particles, and updates
@@ -128,6 +129,20 @@ fn add_shear_traction(stress: &mut [f64; 6], t: &[f64; 3], n: &[f64; 3]) {
     stress[3] += t[0] * n[1] + n[0] * t[1];
     stress[4] += t[0] * n[2] + n[0] * t[2];
     stress[5] += t[1] * n[2] + n[1] * t[2];
+}
+
+/// Limit the shear traction on the plane with unit normal `n` to `mu_w` times its normal pressure.
+#[inline]
+fn cap_shear_traction(stress: &mut [f64; 6], n: &[f64; 3], mu_w: f64) {
+    let t = sym3_mat_vec(stress, n);
+    let pressure = -(t[0] * n[0] + t[1] * n[1] + t[2] * n[2]);
+    let limit = mu_w * pressure.max(0.0);
+    let shear = shear_traction(stress, n);
+    let magnitude = (shear[0] * shear[0] + shear[1] * shear[1] + shear[2] * shear[2]).sqrt();
+    if magnitude > limit {
+        let change = shear.map(|c| c * (limit / magnitude - 1.0));
+        add_shear_traction(stress, &change, n);
+    }
 }
 
 /// Neumaier compensated addition (`sum + comp` retains ~106 bits of mantissa),
@@ -781,6 +796,11 @@ pub fn sph_boundary_extrapolate(
                     sph.dev_stress[i] = [0.0; 6];
                     sph.dev_stress_elastic[i] = [0.0; 6];
                 }
+                sph.wall_normal[i] = if sph.wall_friction[i] > 0.0 {
+                    unit(&sph.bnd_n_num[i]).unwrap_or([0.0; 3])
+                } else {
+                    [0.0; 3]
+                };
                 sph.bnd_visc_vel[i] = sph.boundary_vel[i];
             }
             ConstitutiveModel::Newtonian(fluid) => {
@@ -865,13 +885,22 @@ pub fn sph_momentum(
         let rho_j = sph.density[j];
         let rhoi2 = rho_i * rho_i;
         let rhoj2 = rho_j * rho_j;
-        let sig_i = sigma(&sph, i);
-        let sig_j = sigma(&sph, j);
+        let mut sig_i = sigma(&sph, i);
+        let mut sig_j = sigma(&sph, j);
+        let i_fluid = !is_rigid_boundary(sph.is_boundary[i]);
+        let j_fluid = !is_rigid_boundary(sph.is_boundary[j]);
+        // The pair force averages both stresses, so a smooth wall must limit both.
+        if i_fluid != j_fluid {
+            let wall = if i_fluid { j } else { i };
+            let (mu_w, n) = (sph.wall_friction[wall], sph.wall_normal[wall]);
+            if mu_w > 0.0 && n != [0.0; 3] {
+                cap_shear_traction(&mut sig_i, &n, mu_w);
+                cap_shear_traction(&mut sig_j, &n, mu_w);
+            }
+        }
         let mut term: [f64; 6] = std::array::from_fn(|k| sig_i[k] / rhoi2 + sig_j[k] / rhoj2);
 
         let model = table.model(atoms.atom_type[i] as usize);
-        let i_fluid = !is_rigid_boundary(sph.is_boundary[i]);
-        let j_fluid = !is_rigid_boundary(sph.is_boundary[j]);
 
         match model {
             ConstitutiveModel::Granular(mat) => {
@@ -1178,6 +1207,30 @@ mod tests {
         sph.dev_stress.push([1.0, 2.0, 3.0, 0.5, 0.6, 0.7]);
         // σ_xx = s_xx − p = 1 − 10 = −9; off-diagonals unchanged
         assert_eq!(sigma(&sph, 0), [-9.0, -8.0, -7.0, 0.5, 0.6, 0.7]);
+    }
+
+    #[test]
+    fn cap_shear_traction_limits_only_the_shear_on_the_plane() {
+        let n = unit(&[0.0, 3.0, 4.0]).unwrap();
+        let before = [-120.0, -90.0, -110.0, 30.0, 40.0, -5.0];
+        let traction = |s: &[f64; 6]| {
+            let t = sym3_mat_vec(s, &n);
+            let shear = shear_traction(s, &n);
+            let magnitude = shear.iter().map(|c| c * c).sum::<f64>().sqrt();
+            (-(t[0] * n[0] + t[1] * n[1] + t[2] * n[2]), magnitude)
+        };
+        let (pressure, shear) = traction(&before);
+        assert!(shear > 0.25 * pressure);
+
+        let mut capped = before;
+        cap_shear_traction(&mut capped, &n, 0.25);
+        let (p, s) = traction(&capped);
+        assert!((p - pressure).abs() < 1e-12 && (s - 0.25 * pressure).abs() < 1e-12);
+        assert!((capped[0] - before[0]).abs() < 1e-12);
+
+        let mut rough = before;
+        cap_shear_traction(&mut rough, &n, 2.0);
+        assert_eq!(rough, before);
     }
 
     #[test]

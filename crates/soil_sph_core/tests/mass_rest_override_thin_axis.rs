@@ -28,6 +28,7 @@ fn insert_block(max: [f64; 3], spacing: f64, density: f64) -> App {
             initial_temperature: None,
             boundary_velocity: None,
             hydrostatic_init: None,
+            wall_friction: None,
         }]),
         ..Default::default()
     });
