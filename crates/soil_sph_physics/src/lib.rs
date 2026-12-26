@@ -131,12 +131,12 @@ fn add_shear_traction(stress: &mut [f64; 6], t: &[f64; 3], n: &[f64; 3]) {
     stress[5] += t[1] * n[2] + n[1] * t[2];
 }
 
-/// Wall velocity gradient with the strain rate doubled and the spin kept.
-///
-/// Only the bed side of a wall parcel's kernel moves relative to it. The no-slip image
-/// velocity `2 v_w − v_f` supplies the missing side, which doubles the strain rate.
+/// Wall velocity gradient with the strain rate doubled and the spin left as measured.
 #[inline]
 fn no_slip_wall_gradient(l: &[f64; 9]) -> [f64; 9] {
+    // A flat wall fills half its kernel with bed; the no-slip image `2 v_w − v_f` fills the
+    // other half. Approximate at corners and near the free surface (0.77 of the true strain
+    // rate) and about twice too high for a buried plate one parcel thick.
     std::array::from_fn(|k| l[k] + 0.5 * (l[k] + l[(k % 3) * 3 + k / 3]))
 }
 
