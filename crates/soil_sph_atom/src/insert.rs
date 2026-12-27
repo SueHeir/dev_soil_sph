@@ -104,7 +104,8 @@ fn filled_range(ins: &SphInsertConfig, d: usize) -> [f64; 2] {
 }
 
 /// Range along axis `d` filled by block `i` together with the blocks that continue it: those that
-/// touch it or each other along `d` and overlap block `i` along the other two axes.
+/// touch it or each other along `d` and overlap block `i` along the other two axes. A neighbour
+/// beside only part of the block still counts.
 fn joined_range(inserts: &[SphInsertConfig], i: usize, d: usize) -> [f64; 2] {
     let slack = MIN_GAP * inserts[i].spacing;
     let overlap = |a: [f64; 2], b: [f64; 2]| a[1].min(b[1]) - a[0].max(b[0]);
@@ -251,6 +252,18 @@ pub fn sph_insert_atoms(
         Some(v) if !v.is_empty() => v,
         _ => return,
     };
+
+    for ins in inserts {
+        let mut numbers = ins.region_min.iter().chain(&ins.region_max).chain([&ins.spacing]);
+        if !numbers.all(|x| x.is_finite()) {
+            eprintln!(
+                "ERROR: region_min, region_max and spacing in [[sph.insert]] must be finite; got \
+                 {:?}, {:?} and {} for '{}'.",
+                ins.region_min, ins.region_max, ins.spacing, ins.material
+            );
+            std::process::exit(1);
+        }
+    }
 
     if owns_position(&domain, &domain.boundaries_low) {
         let (low, high) = (domain.boundaries_low, domain.boundaries_high);
