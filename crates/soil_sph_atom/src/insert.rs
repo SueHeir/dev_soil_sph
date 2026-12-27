@@ -103,8 +103,32 @@ fn filled_range(ins: &SphInsertConfig, d: usize) -> [f64; 2] {
     [layers[0] - half, layers[layers.len() - 1] + half]
 }
 
-/// Warning for each block of whole layers that a periodic axis outreaches by less than the kernel
-/// support, unless another block fills the gap.
+/// Range along axis `d` filled by block `i` together with the blocks that continue it: those that
+/// touch it or each other along `d` and overlap block `i` along the other two axes.
+fn joined_range(inserts: &[SphInsertConfig], i: usize, d: usize) -> [f64; 2] {
+    let slack = MIN_GAP * inserts[i].spacing;
+    let overlap = |a: [f64; 2], b: [f64; 2]| a[1].min(b[1]) - a[0].max(b[0]);
+    let in_line = |other: &&SphInsertConfig| {
+        (0..3).filter(|&e| e != d).all(|e| {
+            overlap(filled_range(&inserts[i], e), filled_range(other, e)) > slack
+        })
+    };
+    let ranges: Vec<_> = inserts.iter().filter(in_line).map(|b| filled_range(b, d)).collect();
+    let mut joined = filled_range(&inserts[i], d);
+    loop {
+        let grown = ranges
+            .iter()
+            .filter(|&&range| overlap(joined, range) >= -slack)
+            .fold(joined, |sum, range| [sum[0].min(range[0]), sum[1].max(range[1])]);
+        if grown == joined {
+            return joined;
+        }
+        joined = grown;
+    }
+}
+
+/// Warning for each block that is longer than a periodic axis, and for each block of whole layers
+/// that ends, with the blocks joined to it, less than the kernel support short of its own image.
 fn periodic_gap_warnings(
     inserts: &[SphInsertConfig],
     low: [f64; 3],
@@ -114,29 +138,27 @@ fn periodic_gap_warnings(
     let mut warnings = Vec::new();
     for (i, ins) in inserts.iter().enumerate() {
         let slack = MIN_GAP * ins.spacing;
-        let overlap = |a: [f64; 2], b: [f64; 2]| a[1].min(b[1]) - a[0].max(b[0]) > slack;
+        let frozen = if ins.frozen.unwrap_or(false) { " (frozen)" } else { "" };
         for d in (0..3).filter(|&d| periodic[d]) {
+            let length = high[d] - low[d];
             let filled = filled_range(ins, d);
-            let gap = high[d] - low[d] - (filled[1] - filled[0]);
-            if gap <= slack || gap >= 2.0 * smoothing_length(ins) || partial_layer(ins, d) {
-                continue;
-            }
-            let bridged = inserts.iter().enumerate().any(|(j, other)| {
-                let range = filled_range(other, d);
-                j != i
-                    && (overlap(range, [low[d], filled[0]]) || overlap(range, [filled[1], high[d]]))
-                    && (0..3)
-                        .filter(|&e| e != d)
-                        .all(|e| overlap(filled_range(ins, e), filled_range(other, e)))
-            });
-            if !bridged {
+            let excess = filled[1] - filled[0] - length;
+            let joined = joined_range(inserts, i, d);
+            let gap = length - (joined[1] - joined[0]);
+            if excess > slack && ins.region_max[d] - ins.region_min[d] > length {
                 warnings.push(format!(
-                    "WARNING: the periodic images of a [[sph.insert]] block of '{}'{} are \
-                     {gap:.2e} m apart along periodic {}, less than the kernel support. Make the \
-                     block and the domain equally long to avoid the gap.",
-                    ins.material,
-                    if ins.frozen.unwrap_or(false) { " (frozen)" } else { "" },
-                    AXES[d],
+                    "WARNING: a [[sph.insert]] block of '{}'{frozen} is {excess:.2e} m longer than \
+                     the periodic {} axis. Layers centred outside the domain are left out, and the \
+                     others can overlap their periodic images. Make the block no longer than the \
+                     domain.",
+                    ins.material, AXES[d],
+                ));
+            } else if gap > slack && gap < 2.0 * smoothing_length(ins) && !partial_layer(ins, d) {
+                warnings.push(format!(
+                    "WARNING: the periodic images of a [[sph.insert]] block of '{}'{frozen}, with \
+                     any blocks that continue it, are {gap:.2e} m apart along periodic {}, less \
+                     than the kernel support. Fill the whole domain length to avoid the gap.",
+                    ins.material, AXES[d],
                 ));
             }
         }
@@ -460,6 +482,47 @@ mod tests {
         assert_eq!(gaps(&[whole, elsewhere], 0.0165, true).len(), 1, "neighbour is not in line");
         // The partial-layer warning already covers this one.
         assert!(gaps(&[column([0.0, 0.015])], 0.015, true).is_empty());
+    }
+
+    /// Warnings for blocks of 2 mm layers, given as y ranges in mm, in a periodic domain.
+    fn seam(length: f64, ranges: &[[f64; 2]]) -> Vec<String> {
+        let blocks: Vec<_> = ranges
+            .iter()
+            .map(|y| SphInsertConfig {
+                spacing: 0.002,
+                ..block([0.0, 1.0e-3 * y[0], 0.0], [0.02, 1.0e-3 * y[1], 0.02])
+            })
+            .collect();
+        let high = [0.02, 1.0e-3 * length, 0.02];
+        periodic_gap_warnings(&blocks, [0.0; 3], high, [false, true, false])
+    }
+
+    #[test]
+    fn a_neighbour_silences_the_gap_only_if_it_fills_it() {
+        let joined = [[0.0, 10.0], [10.0, 20.0]];
+        let found = seam(22.0, &joined);
+        assert_eq!(found.len(), 2, "{found:?}");
+        assert!(found.iter().all(|w| w.contains("2.00e-3 m apart along periodic y")), "{found:?}");
+        assert!(seam(20.0, &joined).is_empty(), "joined blocks fill the domain");
+        // A filler that is too short, on either side of the block.
+        assert_eq!(seam(20.0, &[[0.0, 16.0], [16.0, 18.0]]).len(), 2);
+        assert_eq!(seam(20.0, &[[4.0, 20.0], [2.0, 4.0]]).len(), 2);
+        // Three blocks, given out of order.
+        assert_eq!(seam(20.0, &[[0.0, 6.0], [12.0, 18.0], [6.0, 12.0]]).len(), 3);
+        assert!(seam(18.0, &[[0.0, 6.0], [12.0, 18.0], [6.0, 12.0]]).is_empty());
+        assert!(seam(40.0, &joined).is_empty(), "separate bodies");
+    }
+
+    #[test]
+    fn blocks_longer_than_a_periodic_domain_are_reported() {
+        let found = seam(18.0, &[[0.0, 20.0]]);
+        assert_eq!(found.len(), 1, "{found:?}");
+        assert!(found[0].contains("2.00e-3 m longer than the periodic y axis"), "{found:?}");
+        assert!(seam(20.0, &[[0.0, 20.0]]).is_empty());
+        assert!(seam(1.0, &[[0.0, 1.0]]).is_empty(), "a thin slab gets one layer");
+        let walls = block([-0.02, 0.0, 0.0], [0.02, 0.0132, 0.0495]);
+        let short = [0.01, 0.0132, 0.0495];
+        assert!(periodic_gap_warnings(from_ref(&walls), [0.0; 3], short, [false; 3]).is_empty());
     }
 
     #[test]

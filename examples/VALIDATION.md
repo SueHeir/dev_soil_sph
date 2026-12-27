@@ -599,7 +599,7 @@ are excluded from `ci_validation.py` external validation claims:
   - **Change:** `y_high`, both blocks and the floor depth (with `z_low`) are now 13.2 mm, four whole layers. The parcel counts stay at 1248 in the floor and 900 in the column. The last 2.6 mm of the floor in `x`, beyond the deposit, stay empty.
   - **FAIL → PASS:** run-out `2.10` → `2.90`, height `0.99` → `1.04`. This is a corrected set-up, not a success of the present wall: the earlier averaged wall gives `3.10` and passes too.
   - The other seven sweep cases are unchanged, and `sweep.py` still exits non-zero on `a=0.5`, `a=1`, `config_a` and `a=3`. No band or limit changed.
-  - **New warning:** a block of whole layers in a slightly longer periodic domain leaves the same gap and printed nothing. It is now reported when the gap is shorter than the kernel support and no other block fills it. No shipped config triggers it.
+  - **New warning:** a block of whole layers in a slightly longer periodic domain leaves the same gap and printed nothing. It is now reported when the gap is shorter than the kernel support. Blocks that touch in line count as one, so a neighbour that fills only part of the gap does not hide it. A block longer than its periodic domain is reported too. No shipped config triggers either warning.
 
 ---
 
