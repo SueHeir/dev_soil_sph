@@ -230,7 +230,7 @@ fn main() {
         let (r0, h0, spacing) = column_geometry(&config);
         let a = h0 / r0;
         let span = domain_span(&config) - DX_BIN; // keep profile bins away from fixed x walls
-        let nbins = (2.0 * span / DX_BIN) as usize;
+        let nbins = (2.0 * span / DX_BIN).round() as usize;
         let expect_reject_flag = expect_reject(&config);
         let output_dir = app
             .get_resource_ref::<Input>()

@@ -54,6 +54,12 @@ pub struct ProfileGrid {
     pub nbins: usize,
 }
 
+/// Whole bins between `-span` and the centre; round-off below a whole number does not drop one.
+#[inline]
+fn centre_bin(span: f64, dx: f64) -> usize {
+    (span / dx + 1.0e-6).floor() as usize
+}
+
 impl ProfileGrid {
     /// Grid with an explicit bin count.
     pub fn new(span: f64, dx: f64, nbins: usize) -> Self {
@@ -77,7 +83,7 @@ impl ProfileGrid {
     /// Index of the bin whose lower edge is the first at or right of `x = 0`.
     #[inline]
     pub fn mid_bin(&self) -> usize {
-        ((self.span / self.dx).floor() as usize).min(self.nbins - 1)
+        centre_bin(self.span, self.dx).min(self.nbins - 1)
     }
 }
 
@@ -162,8 +168,7 @@ pub fn reduce_surface_sample(comm: &CommResource, s: &mut SurfaceSample, profile
 /// single empty bin inside the deposit is tolerated.
 pub fn contiguous_toe(profile: &[f64], span: f64, dx_bin: f64, h_toe: f64) -> f64 {
     let nbins = profile.len();
-    let mid = (span / dx_bin).floor() as usize;
-    let mid = mid.min(nbins.saturating_sub(1));
+    let mid = centre_bin(span, dx_bin).min(nbins.saturating_sub(1));
 
     let mut toe_pos = 0.0f64;
     let mut gap = 0usize;
@@ -737,6 +742,21 @@ mod tests {
 
     fn grid() -> ProfileGrid {
         ProfileGrid::new(0.1, 0.01, 20)
+    }
+
+    #[test]
+    fn mid_bin_is_the_first_bin_right_of_the_centre() {
+        // 0.145 / 0.005 and 0.177 / 0.003 round to just under 29 and 59.
+        for (span, dx, mid) in [(0.145, 0.005, 29), (0.177, 0.003, 59), (0.176, 0.004, 44)] {
+            let grid = ProfileGrid::new(span, dx, 2 * mid);
+            assert_eq!(grid.mid_bin(), mid, "span {span}, dx {dx}");
+            // A single tall bin just right of the centre is the centre height and the toe.
+            let mut profile = vec![0.0; 2 * mid];
+            profile[mid] = 1.0;
+            assert_eq!(profile_center_height(&profile, &grid), 1.0);
+            assert!((contiguous_toe(&profile, span, dx, 0.5) - 0.5 * dx).abs() < 1e-12);
+        }
+        assert_eq!(ProfileGrid::new(0.1, 0.03, 7).mid_bin(), 3);
     }
 
     #[test]
