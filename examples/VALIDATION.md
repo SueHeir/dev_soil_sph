@@ -99,7 +99,8 @@ carries a vertical deviatoric stress, and the total vertical stress gave `1.02`.
 
 **A bed started out of balance now rings longer.** The rms vertical speed of this column at
 0.6 s is `0.45 mm/s`; before the granular wall update it was `0.004 mm/s`. Beds started with
-`hydrostatic_init = true` or settled with damping do not show this.
+`hydrostatic_init = true` ring much less, but they do ring: the peak speed in a flat 50 mm bed is
+still `0.06` to `0.3 mm/s` between 0.3 and 0.6 s. Beds settled with damping do not show this.
 
 **Honest weakness:** Besides the points above, this uses a regular lattice and does not test
 dynamic free-surface flow or large plastic shear.
@@ -579,8 +580,8 @@ are excluded from `ci_validation.py` external validation claims:
   - **Not re-run:** `bench_spheric_test2`, `bench_dualsphysics_floating_box`. Their fluid path does not use the wall stress.
 - **2026-12-27** (lattice layer count; `x86_64` Linux):
   - **Why:** the insert lattice rounded `length / spacing` down, so a length that is a whole number of spacings lost a layer when round-off put the quotient just below it: `[-0.4125, -0.4]` at `0.00625` gave 1 layer, not 2. It depends on the position of the block as well as its size.
-  - **Change:** a quotient within `1e-6` of a whole number counts as whole. Any other length still rounds down and stays centred. A frozen block, or any block along a periodic axis, that leaves more than 1 % of a layer empty now prints a warning.
-  - **No shipped `.toml` config had lost a layer.** The 29 granular configs insert the same number of parcels before and after; for the 8 fluid configs the count was computed, not run. No result in this file changes for this reason.
+  - **Change:** a quotient within `1e-6` of a whole number counts as whole. Any other length still rounds down: the layers start at the lower side and the gap is at the upper side. Only a block thinner than one layer is centred. A frozen block, or any block along a periodic axis, that leaves more than 1 % of a layer empty now prints a warning.
+  - **No shipped `.toml` config had lost a layer.** The 28 granular configs insert the same number of parcels before and after; for the 8 fluid configs the count was computed, not run. No result in this file changes for this reason.
   - **Built a layer short, in scripts and tests (every gate passes before and after):**
     - `sdf_wall_verify` sphere bounce: 49 parcels, not the 64 documented. Energy error `1.654e-6` → `1.463e-6` (STL) and `2.828e-6` → `2.271e-6` (analytic), momentum parity `8.761e-3` → `7.649e-3`.
     - Dam break in the `soil_sph_core` unit test and in `wcsph_verify/mpi_invariance.py`: the right wall had 2 of 3 layers and the floor 45 of 46. The unit test's surge front `1.953` and height `0.739` do not change.
