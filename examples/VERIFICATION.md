@@ -166,8 +166,8 @@ as a solid wall for SPH particles via a normal penalty law
 |---|---|---|---|---|
 | Unit parity (`cargo test --release -p soil_sph_sdf_wall`, 9 tests) | `φ = z` half-space; `v₀/√k`, `π/√k`, exit `+v₀`; rest at `r₀ − g/k`; Galilean piston; icosphere vs analytic sphere sagitta bound | see README table | 9/9 pass (5 repeated runs); icosphere `|Δφ|` 8.873e-4 → 1.412e-5 m for sub 2 → 5, under sagitta bound each level | **PASS** |
 | `plane_bounce` (256 particles, STL floor, 1/2/4 ranks) | `v₀/√k` penetration, exit `+v₀` | `< 5e-3`, `< 1e-6` rel | `1.042e-7`, `1.207e-7` | **PASS** |
-| `sphere_stl` / `sphere_analytic` (64 particles, 5120-facet STL / analytic sphere) | KE conservation | `< 1e-4` rel | `1.654e-6` / `2.828e-6` | **PASS** |
-| STL vs analytic sphere momentum parity | analytic `Sphere` SDF | `|ΔP|/(M v₀) ≤ 2 ε_n = 0.090` | `8.761e-3` | **PASS** |
+| `sphere_stl` / `sphere_analytic` (64 particles, 5120-facet STL / analytic sphere) | KE conservation | `< 1e-4` rel | `1.463e-6` / `2.271e-6` (`x86_64` Linux; 49 particles before 2026-12-27) | **PASS** |
+| STL vs analytic sphere momentum parity | analytic `Sphere` SDF | `|ΔP|/(M v₀) ≤ 2 ε_n = 0.090` | `7.649e-3` | **PASS** |
 | `fluid_rest` (1280-particle WCSPH column on STL floor) | time-avg wall reaction = weight, `min φ > 0` | `|R/W − 1| < 0.01` | `0.99999`, `min φ = 2.350e-3 m` | **PASS** |
 | 1/2/4-rank invariance (`sdf_wall_verify/mpi_invariance.py`, `--features mpi_backend`) | 1-rank run | rel diff `≤ 1e-9` on all metrics | `0.000e+00` (bit-exact) for all four cases | **PASS** |
 

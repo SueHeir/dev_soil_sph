@@ -580,7 +580,12 @@ are excluded from `ci_validation.py` external validation claims:
 - **2026-12-27** (lattice layer count; `x86_64` Linux):
   - **Why:** the insert lattice rounded `length / spacing` down, so a length that is a whole number of spacings lost a layer when round-off put the quotient just below it: `[-0.4125, -0.4]` at `0.00625` gave 1 layer, not 2. It depends on the position of the block as well as its size.
   - **Change:** a quotient within `1e-6` of a whole number counts as whole. Any other length still rounds down and stays centred. A frozen block, or any block along a periodic axis, that leaves more than 1 % of a layer empty now prints a warning.
-  - **No shipped case had lost a layer.** The 29 granular configs insert the same number of parcels before and after; for the 8 fluid configs the count was computed, not run. No result in this file changes for this reason.
+  - **No shipped `.toml` config had lost a layer.** The 29 granular configs insert the same number of parcels before and after; for the 8 fluid configs the count was computed, not run. No result in this file changes for this reason.
+  - **Built a layer short, in scripts and tests (every gate passes before and after):**
+    - `sdf_wall_verify` sphere bounce: 49 parcels, not the 64 documented. Energy error `1.654e-6` → `1.463e-6` (STL) and `2.828e-6` → `2.271e-6` (analytic), momentum parity `8.761e-3` → `7.649e-3`.
+    - Dam break in the `soil_sph_core` unit test and in `wcsph_verify/mpi_invariance.py`: the right wall had 2 of 3 layers and the floor 45 of 46. The unit test's surge front `1.953` and height `0.739` do not change.
+    - Rigid-body impact unit test: the block had 1 of 2 layers. Its mass `2.25` → `4.50 g`, peak bed reaction `3.20` → `4.79 N`, final speed `-0.083` → `-0.167 m/s`.
+    - `two_stage_run`: a four-layer cube held 27 parcels, and the test expected 27. It now holds and expects 64.
   - **Shipped configs that do not hold whole layers (unchanged, now warned):** `column_collapse` `config_b` (floor depth and periodic width 4.55 layers, section 4), the Lube 3 mm config (floor length 106.67 layers, at its far ends) and the four `bench_spheric_test2` tanks.
   - **Same round-off in the profile bins:** the centre-height bin could be one bin too far left, and some collapse profiles lacked their last bin on the right. Reported metrics are unchanged: `column_collapse` sweep, `free_surface_profile` (toe `0.04750`, `A_n` `0.7150`, `t95` `0.1000`) and Lube at 3 mm (runout `0.469`). The `free_surface_profile` centre heights move by less than `1e-14` of their value.
   - No band, tolerance, config or calibration changed.
