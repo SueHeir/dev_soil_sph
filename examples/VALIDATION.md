@@ -263,6 +263,20 @@ The spacing matters more than the wall update (extra runs, not gates):
 of a spacing; the other entries are single runs. Run-out has not converged with either wall,
 so these bands cannot choose between the walls.
 
+**The 3.3 mm entries above have gaps.** Their 15 mm floor depth and 15 mm periodic width hold
+4.55 layers of 3.3 mm. Four are placed, so the floor starts 1.8 mm below the bed and the
+periodic direction is 1.8 mm short of parcels. This is `config_b` as shipped, and it was so
+before and after the wall update. With a floor and a width of 13.2 mm, which hold four whole
+layers (extra runs, not gates; nothing else changed):
+
+| Case (band) | 5.0 mm | 3.3 mm as run above | 3.3 mm, whole layers | 2.5 mm |
+|---|---:|---:|---:|---:|
+| `a=0.5` (`[0.60, 1.10]`) | `0.58` | `0.63` | `0.73` | not run |
+| `a=1` (`[1.20, 2.20]`) | `1.15` | `1.15` | `1.45` | `1.55` |
+| `a=2` (`[2.40, 3.60]`) | `2.30` | `2.10` | `2.90` | `3.10` |
+
+Run-out then rises steadily with refinement. The `a=1` height stays low (`0.73 < 0.75`).
+
 **Comparison without a wall model.** The same columns on a 25 mm bed of real parcels, where the
 frozen floor is far from the flow, give a reference for the floor. Mean distance of the column
 parcels from the centre, over `L_0`, at 5 mm spacing:
@@ -331,7 +345,8 @@ not vacuous).
 5. **`a=2` resolution study FAILS at the coarse and medium resolutions:** run-out is
    `2.30` (`config_a`, 5.0 mm), `2.10` (`config_b`, 3.3 mm, 900 particles) and `3.10`
    (`config_c`, 2.5 mm) against `[2.40, 3.60]`; all heights are in band. The run-out is
-   not monotone in resolution, so this study does not demonstrate convergence.
+   not monotone in resolution, so this study does not demonstrate convergence. The dip at
+   3.3 mm comes from gaps in `config_b` (section 4): with whole layers it gives `2.90`.
    `config_a` and `config_b` exit non-zero and the band is not widened.
 
 ---
@@ -562,6 +577,13 @@ are excluded from `ci_validation.py` external validation claims:
   - **Unchanged values:** `rest_state`, `simple_shear_mu_i`, `sdf_wall_verify`; their committed figures are the earlier ones.
   - No band, tolerance, config or calibration changed. The `column_collapse` rank gate now compares every field at step 4000 and no longer gates the final maximum speed (`VERIFICATION.md` §2).
   - **Not re-run:** `bench_spheric_test2`, `bench_dualsphysics_floating_box`. Their fluid path does not use the wall stress.
+- **2026-12-27** (lattice layer count; `x86_64` Linux):
+  - **Why:** the insert lattice rounded `length / spacing` down, so a length that is a whole number of spacings lost a layer when round-off put the quotient just below it: `[-0.4125, -0.4]` at `0.00625` gave 1 layer, not 2. It depends on the position of the block as well as its size.
+  - **Change:** a quotient within `1e-6` of a whole number counts as whole. Any other length still rounds down and stays centred. A frozen block, or any block along a periodic axis, that leaves more than 1 % of a layer empty now prints a warning.
+  - **No shipped case had lost a layer.** The 29 granular configs insert the same number of parcels before and after; for the 8 fluid configs the count was computed, not run. No result in this file changes for this reason.
+  - **Shipped configs that do not hold whole layers (unchanged, now warned):** `column_collapse` `config_b` (floor depth and periodic width 4.55 layers, section 4), the Lube 3 mm config (floor length 106.67 layers, at its far ends) and the four `bench_spheric_test2` tanks.
+  - **Same round-off in the profile bins:** the centre-height bin could be one bin too far left, and some collapse profiles lacked their last bin on the right. Reported metrics are unchanged: `column_collapse` sweep, `free_surface_profile` (toe `0.04750`, `A_n` `0.7150`, `t95` `0.1000`) and Lube at 3 mm (runout `0.469`). The `free_surface_profile` centre heights move by less than `1e-14` of their value.
+  - No band, tolerance, config or calibration changed.
 
 ---
 
