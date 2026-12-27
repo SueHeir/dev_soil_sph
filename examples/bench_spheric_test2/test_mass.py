@@ -69,7 +69,7 @@ def load(case, count):
         raise ValueError("unexpected gravity")
     # crates/soil_sph_atom/src/insert.rs: reference kg/m³ times spacing³ (m³).
     axes = zip(column["region_min"], column["region_max"], strict=True)
-    lattice = math.prod(max(1, math.floor((hi - lo) / column["spacing"]))
+    lattice = math.prod(max(1, math.floor((hi - lo) / column["spacing"] + 1e-6))
                         for lo, hi in axes)
     if lattice != count:
         raise ValueError(f"unexpected lattice size: {lattice}")
