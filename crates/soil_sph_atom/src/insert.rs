@@ -14,7 +14,7 @@ use soil_sph_constitutive::{
     tait_dp_drho, tait_hydrostatic_density, tait_pressure, ConstitutiveModel,
 };
 
-use crate::{SphAtom, SphConfig, SphMaterialTable};
+use crate::{SphAtom, SphConfig, SphInsertConfig, SphMaterialTable};
 
 /// Inserts the `[[sph.insert]]` particles once, in the setup of the first `[[run]]` stage.
 pub struct SphAtomInsertPlugin;
@@ -31,16 +31,54 @@ impl Plugin for SphAtomInsertPlugin {
     }
 }
 
+/// Fraction of a layer by which an extent may miss a whole layer count through round-off.
+const LAYER_ROUND_OFF: f64 = 1.0e-6;
+
+/// Extent of `[min, max]` in layers, exact when it is a whole number up to round-off.
+fn layers_in(min: f64, max: f64, spacing: f64) -> f64 {
+    let layers = (max - min) / spacing;
+    let whole = layers.round();
+    if (layers - whole).abs() <= LAYER_ROUND_OFF {
+        whole
+    } else {
+        layers
+    }
+}
+
 /// Lattice coordinates along one axis: cell-centered points spaced by `spacing`
 /// within `[min, max]`. A too-thin axis (extent < spacing) gets a single centered
 /// layer, so quasi-2D slabs work.
 fn lattice_axis(min: f64, max: f64, spacing: f64) -> Vec<f64> {
-    let n = ((max - min) / spacing).floor() as i64;
+    let n = layers_in(min, max, spacing).floor() as i64;
     if n < 1 {
         vec![0.5 * (min + max)]
     } else {
         (0..n).map(|k| min + (k as f64 + 0.5) * spacing).collect()
     }
+}
+
+/// Warning for each axis on which a wall, or a block along a periodic axis, leaves part of a
+/// layer empty.
+fn partial_layer_warnings(ins: &SphInsertConfig, periodic: [bool; 3]) -> Vec<String> {
+    let frozen = ins.frozen.unwrap_or(false);
+    let mut warnings = Vec::new();
+    for d in 0..3 {
+        let layers = layers_in(ins.region_min[d], ins.region_max[d], ins.spacing);
+        let gap = layers.fract();
+        if layers > 1.0 && gap > 0.01 && (frozen || periodic[d]) {
+            warnings.push(format!(
+                "WARNING: a [[sph.insert]] block of '{}'{} is {layers:.2} layers long along {}; \
+                 only {} fit, so {:.2e} m at its upper side stay empty. Use a whole multiple of \
+                 the spacing to avoid the gap.",
+                ins.material,
+                if frozen { " (frozen)" } else { "" },
+                ["x", "y", "z"][d],
+                layers.floor(),
+                gap * ins.spacing,
+            ));
+        }
+    }
+    warnings
 }
 
 /// Half-open subdomain ownership `[low, high)` per axis (matches `exchange()`).
@@ -132,8 +170,14 @@ pub fn sph_insert_atoms(
     // Precompute the global count across all insert blocks so every rank records
     // the exact authoritative `natoms` and assigns identical global tags
     // regardless of MPI domain decomposition.
+    let warns = owns_position(&domain, &domain.boundaries_low);
     let mut total_points: u64 = 0;
     for ins in inserts {
+        if warns {
+            for warning in partial_layer_warnings(ins, domain.periodic_flags()) {
+                eprintln!("{warning}");
+            }
+        }
         let nx = lattice_axis(ins.region_min[0], ins.region_max[0], ins.spacing).len() as u64;
         let ny = lattice_axis(ins.region_min[1], ins.region_max[1], ins.spacing).len() as u64;
         let nz = lattice_axis(ins.region_min[2], ins.region_max[2], ins.spacing).len() as u64;
@@ -306,6 +350,30 @@ mod tests {
         ] {
             assert_eq!(lattice_axis(min, max, spacing).len(), layers);
         }
+    }
+
+    #[test]
+    fn partial_walls_and_periodic_blocks_are_reported() {
+        let block = |frozen: bool| SphInsertConfig {
+            material: "sand".into(),
+            region_min: [-0.13, 0.0, -0.0165],
+            region_max: [0.13, 0.015, 0.0],
+            spacing: 0.0033,
+            velocity: None,
+            rest_density: None,
+            h_factor: None,
+            frozen: Some(frozen),
+            initial_temperature: None,
+            boundary_velocity: None,
+            hydrostatic_init: None,
+            wall_friction: None,
+        };
+        let wall = partial_layer_warnings(&block(true), [false, true, false]);
+        assert_eq!(wall.len(), 2, "{wall:?}");
+        assert!(wall[1].contains("4.55 layers long along y; only 4 fit, so 1.80e-3 m"));
+        let bed = partial_layer_warnings(&block(false), [false, true, false]);
+        assert_eq!(bed.len(), 1, "{bed:?}");
+        assert!(partial_layer_warnings(&block(false), [false; 3]).is_empty());
     }
 
     #[test]
