@@ -60,8 +60,8 @@ FULL_SWEEPS: list[Sweep] = [
 DOCUMENTED_EXCLUSIONS: dict[str, str] = {
     "examples/column_collapse/sweep.py": (
         "documented honest FAIL in examples/VALIDATION.md (run-out below the band "
-        "at a=0.5 0.58 < 0.60, a=1 1.15 < 1.20, a=2 2.30 < 2.40 at 5 mm and "
-        "2.10 < 2.40 at 3.3 mm, a=3 3.90 < 3.95; a=1 height 0.72 < 0.75); "
+        "at a=0.5 0.58 < 0.60, a=1 1.15 < 1.20, a=2 2.30 < 2.40 at 5 mm, "
+        "a=3 3.90 < 3.95; a=1 height 0.72 < 0.75); "
         "retained outside green CI so it cannot be mistaken for a regression (run with --suite all or directly)"
     ),
     "examples/bench_lube2005_granular_collapse/sweep.py": (

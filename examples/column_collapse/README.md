@@ -29,14 +29,15 @@ from the emitted deposit profiles versus the Lube/Lajeunesse/LSP pass bands.
 The `a=2` gate keeps the original bands unchanged: run-out `[2.40, 3.60]` and
 height `[0.80, 1.70]`.
 
-Current sweep result: `sweep.py` re-run 2026-12-26 on `x86_64` Linux after the granular
-wall update. **The sweep exits non-zero (FAIL).** 2/6 plotted cases PASS (`a=6`,
+Current sweep result: `sweep.py` re-run 2026-12-27 on `x86_64` Linux after the `config_b`
+set-up was corrected. **The sweep exits non-zero (FAIL).** 2/6 plotted cases PASS (`a=6`,
 `a=2 negctl`) and 4/6 FAIL with run-out below the band: `a=0.5` `0.58 < 0.60`, `a=1`
 `1.15 < 1.20` (height `0.72 < 0.75` too), `a=2` `2.30 < 2.40` and `a=3` `3.90 < 3.95`. The
 first, third and fourth were PASS (`0.73`, `2.50`, `4.10`). `a=6` run-out is `7.50`, which was
-`7.90` FAIL. In the `a=2` resolution study `config_b` still **FAILS** (3.3 mm, `2.10 < 2.40`).
-No band is changed. `config_b` has gaps, because its 15 mm floor depth and periodic width hold
-4.55 layers of 3.3 mm: with whole layers it gives `2.90`, inside the band (extra run, not a gate).
+`7.90` FAIL. No band is changed. In the `a=2` resolution study `config_b` (3.3 mm) gives `2.90`,
+PASS. It gave `2.10`, FAIL, until 2026-12-27, because its 15 mm floor depth and periodic width held
+4.55 layers and left gaps; both are now 13.2 mm, four layers. That corrects the set-up and says
+nothing about the walls: the averaged walls pass the corrected case too, with `3.10`.
 
 Walls now supply their full friction, so coarse, thin deposits stop earlier, each by about one
 profile bin. Finer spacing moves the run-out more: `a=0.5` gives `0.73` at 3.3 mm, and at 2.5 mm
@@ -67,7 +68,7 @@ evaluated from the CSVs.
 | `a=0.5` | positive experiment | `[0.60, 1.10]` | `0.58` | `[0.38, 0.62]` | `0.50` | **FAIL** |
 | `a=1` | positive experiment | `[1.20, 2.20]` | `1.15` | `[0.75, 1.25]` | `0.72` | **FAIL** |
 | `a=2` (`config_a`, 5.0 mm) | accept | `[2.40, 3.60]` | `2.30` | `[0.80, 1.70]` | `1.07` | **FAIL** |
-| `a=2` (`config_b`, 3.3 mm, not plotted) | accept | `[2.40, 3.60]` | `2.10` | `[0.80, 1.70]` | `0.99` | **FAIL** |
+| `a=2` (`config_b`, 3.3 mm, not plotted) | accept | `[2.40, 3.60]` | `2.90` | `[0.80, 1.70]` | `1.04` | PASS (corrected set-up; `2.10` FAIL before) |
 | `a=2` (`config_c`, 2.5 mm, not plotted) | accept | `[2.40, 3.60]` | `3.10` | `[0.80, 1.70]` | `1.03` | PASS |
 | `a=3` | accept | `[3.95, 4.78]` | `3.90` | `[0.95, 2.02]` | `1.23` | **FAIL** |
 | `a=6` | positive experiment | `[6.27, 7.59]` | `7.50` | `[1.22, 2.66]` | `1.56` | PASS |
@@ -126,7 +127,7 @@ Summary CSV: `plots/column_collapse_mpi_invariance.csv`.
 
 *Historical record.* The numbers in this section were measured during the
 ablation campaign and are kept as written. Current `main` does not reproduce
-all of them: `config_a` now gives `2.30` and `config_b` `2.10` (both FAIL, not `2.50`), and
+all of them: `config_a` now gives `2.30` (FAIL, not `2.50`), `config_b` `2.90` with a corrected set-up, and
 `a=6` gives `7.50` (not `7.10`). See the current sweep result above.
 
 Controlled ablations on `mini-1` and `mini-2` (`aarch64-apple-darwin`)

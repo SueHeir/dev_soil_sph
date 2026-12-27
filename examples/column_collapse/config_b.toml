@@ -11,8 +11,8 @@ processors_z = 1
 x_low = -0.15
 x_high = 0.15
 y_low = 0.0
-y_high = 0.015          # ≥ 2h so the periodic y-images form a full (2D-uniform) bulk
-z_low = -0.015
+y_high = 0.0132         # 4 layers, ≥ 2h so the periodic y-images form a full (2D-uniform) bulk
+z_low = -0.0132
 z_high = 0.20
 boundary_x = "fixed"
 boundary_y = "periodic"
@@ -41,11 +41,11 @@ poisson = 0.3
 d = 0.5e-3
 restitution = 0.7
 
-# Frozen floor: 3 layers across the run-out span.
+# Frozen floor: 4 layers across the run-out span.
 [[sph.insert]]
 material = "glass"
-region_min = [-0.13, 0.0, -0.015]
-region_max = [0.13, 0.015, 0.0]
+region_min = [-0.13, 0.0, -0.0132]
+region_max = [0.13, 0.0132, 0.0]
 spacing = 0.0033
 frozen = true
 
@@ -55,7 +55,7 @@ frozen = true
 [[sph.insert]]
 material = "glass"
 region_min = [-0.025, 0.0, 0.0]
-region_max = [0.025, 0.015, 0.05]
+region_max = [0.025, 0.0132, 0.05]
 spacing = 0.0033
 initial_temperature = 1.0e-5
 hydrostatic_init = true

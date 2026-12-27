@@ -2,7 +2,7 @@ config,n_fluid,runout_n,runout_band,height_n,height_band,max_speed,max_t,exit_co
 config_sweep_a0p5.toml,1200,0.58,"0.60,1.10",0.50,"0.38,0.62",7.379e-3,1.297e-6,1,FAIL,x86_64 Linux
 config_sweep_a1.toml,600,1.15,"1.20,2.20",0.72,"0.75,1.25",8.260e-3,1.213e-6,1,FAIL,x86_64 Linux
 config_a.toml,300,2.30,"2.40,3.60",1.07,"0.80,1.70",4.567e-2,4.759e-6,1,FAIL,x86_64 Linux
-config_b.toml,900,2.10,"2.40,3.60",0.99,"0.80,1.70",4.853e-2,8.840e-6,1,FAIL,x86_64 Linux
+config_b.toml,900,2.90,"2.40,3.60",1.04,"0.80,1.70",5.126e-2,9.482e-6,0,PASS,x86_64 Linux
 config_c.toml,2400,3.10,"2.40,3.60",1.03,"0.80,1.70",3.710e-2,1.013e-5,0,PASS,x86_64 Linux
 config_sweep_a3.toml,450,3.90,"3.95,4.78",1.23,"0.95,2.02",1.411e-2,3.498e-6,1,FAIL,x86_64 Linux
 config_sweep_a6.toml,900,7.50,"6.27,7.59",1.56,"1.22,2.66",1.597e-2,3.745e-6,0,PASS,x86_64 Linux

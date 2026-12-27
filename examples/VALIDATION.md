@@ -46,7 +46,7 @@ shipped settings. "Was" gives the 2026-12-25 values.
 | μ(I) return-map recovery | [`simple_shear_mu_i`](simple_shear_mu_i/README.md) | Empirical flow law (Jop, Forterre & Pouliquen 2006; GDR MiDi 2004) | `(μ_s, μ_2, I_0)` within 2% of `(0.380, 0.640, 0.280)`, max residual `≤ 5e-3`, RMS `≤ 2e-3`, I-collapse `≤ 5e-3` | `(0.38001, 0.63985, 0.28042)`, max `1.87e-4`, RMS `5.17e-6`, I-collapse `1.62e-3` (all 6 checks PASS) | **PASS** |
 | Footpad bearing/sinkage | [`footpad`](footpad/README.md) | Empirical law + cross-code DEM (Bekker 1956/1969; Wong 2008; DIRT DEM) | `n ∈ [0.824, 1.600]`, `R² ≥ 0.90`, rise `≥ 500 Pa`, monotone (`≤ 2%` drop), zero-g rejected | `n = 0.921` (was `0.970`), `R² = 0.978`, rise `1166.5 Pa` (86 samples), zero-g rejected (`n = 0.751`, `R² = 0.392`, `72.7 Pa`) | **PASS**, weak evidence (see §3) |
 | Lube et al. (2005) 1:1 granular collapse | [`bench_lube2005_granular_collapse`](bench_lube2005_granular_collapse/README.md) | Experimental paper replication (Lube et al. 2005, *PRE* **72**:041301, coarse quartz sand, `L_0 = 4.8 cm`) | Runout (Eqs. 3–4), height (Eqs. 6–7), duration `3.3 a^{1/2} ± 25%` (Eq. 17), `A_n ∈ [0.30, 0.44]` for `a > 2.8` (Eq. 11), plus `negctl` | `a=1.5, 2.0, 3.0, 5.0`, `negctl` **PASS** (5/8); `a=0.5` runout `0.375 < 0.510` **FAIL** (was `0.458`); `a=1.0` runout `0.958 < 1.020` **FAIL** (was `1.125` PASS); `a=7.0` `t_∞ = 6.433 < 6.548` **FAIL** on 2 ranks (was `6.505`); `negctl` rejected in 16 of 16 seeds; `a=0.5` resolution ladder `Δx = 4/3/2 mm` runout `0.375/0.469/0.521`: 12-layer rung **PASS**, not converged | **FAIL** |
-| Column collapse aspect sweep | [`column_collapse`](column_collapse/README.md) | Experimental envelope (Lube et al. 2005; Lajeunesse et al. 2005; LSP 2011 Eqs. 3.1–3.2) | Lube/Lajeunesse run-out & LSP height bands across `a = 0.5, 1, 2, 3, 6`, `a=2` `config_a/b/c`, plus `negctl` | `a=2` (`config_c`), `a=6` (`7.50`, was `7.90` FAIL), `negctl` **PASS**; run-out below the band **FAIL**: `a=0.5` `0.58 < 0.60` (was `0.73` PASS), `a=1` `1.15 < 1.20` (was `1.35`; height `0.72 < 0.75` too), `a=2` `config_a` `2.30 < 2.40` (was `2.50` PASS) and `config_b` `2.10 < 2.40`, `a=3` `3.90 < 3.95` (was `4.10` PASS) | **FAIL** |
+| Column collapse aspect sweep | [`column_collapse`](column_collapse/README.md) | Experimental envelope (Lube et al. 2005; Lajeunesse et al. 2005; LSP 2011 Eqs. 3.1–3.2) | Lube/Lajeunesse run-out & LSP height bands across `a = 0.5, 1, 2, 3, 6`, `a=2` `config_a/b/c`, plus `negctl` | `a=2` (`config_c`, and `config_b` `2.90` with its set-up corrected, was `2.10` FAIL), `a=6` (`7.50`, was `7.90` FAIL), `negctl` **PASS**; run-out below the band **FAIL**: `a=0.5` `0.58 < 0.60` (was `0.73` PASS), `a=1` `1.15 < 1.20` (was `1.35`; height `0.72 < 0.75` too), `a=2` `config_a` `2.30 < 2.40` (was `2.50` PASS), `a=3` `3.90 < 3.95` (was `4.10` PASS) | **FAIL** |
 | SPHERIC Test #2 3-D dam break on a box | [`bench_spheric_test2`](bench_spheric_test2/README.md) | Experimental benchmark (Kleefsman et al. 2005, *JCP* **206**:363–393; MARIN / SPHERIC Test 2) | `H1..H4` NRMSE `≤ 0.15/0.12×3`, `H2/H3/P1` arrival `±0.10 s`, `P1` 20 ms peak `9.85±35% kPa`, `P1/P3` NRMSE `≤ 0.25`, `ρ_max/ρ_0 ≤ 1.05`, mass drift `≤ 1e-6`, plus `negctl` | `H1..H4` NRMSE (`0.114/0.069/0.062/0.044` at `37 mm`), all arrivals, and `negctl` **PASS**; `P1/P3` ringing (`0.387/0.282`), `ρ_max=1.22`, mass drift `5.2–12.9%`, `fine` panic at `t=3.94 s` **FAIL** | **FAIL** |
 
 See [`VERIFICATION.md`](VERIFICATION.md) for the paired `rest_state` equilibrium
@@ -231,18 +231,18 @@ run also asserts arrest (`max speed < 1 m/s`) and bounded granular temperature
 
 ### Aspect-ratio sweep & `a=2` resolution ladder (`sweep.py`)
 
-Re-run 2026-12-26 on `x86_64` Linux after the granular wall update, with interior-only Marrone
+Re-run 2026-12-27 on `x86_64` Linux after the `config_b` set-up was corrected, with interior-only Marrone
 δ-SPH (`DELTA_SPH = 0.05`, explicit `grad_rho_valid` for `det(B_i) > 0.75`),
 `AV = (0.08, 0.60)`, and unrenormalized `velgrad`. Per-case metrics, exit codes and platform:
 [`column_collapse/plots/column_collapse_sweep_cases.csv`](column_collapse/plots/column_collapse_sweep_cases.csv).
-`sweep.py` exits non-zero. "Was" gives the 2026-12-25 values.
+`sweep.py` exits non-zero. "Was" gives the 2026-12-25 values, from before the granular wall update.
 
 | Case | Spacing / particles | Expectation | Run-out band | Measured run-out | Height band | Measured height | Result |
 |---|---|---|---:|---:|---:|---:|---|
 | `a=0.5` (`config_sweep_a0p5`) | 5.0 mm | accept | `[0.60, 1.10]` | `0.58` (was `0.73`) | `[0.38, 0.62]` | `0.50` | **FAIL** (was PASS) |
 | `a=1` (`config_sweep_a1`) | 5.0 mm | accept | `[1.20, 2.20]` | `1.15` (was `1.35`) | `[0.75, 1.25]` | `0.72` (was `0.69`) | **FAIL** |
 | `a=2` (`config_a`, coarse) | 5.0 mm, 300 | accept | `[2.40, 3.60]` | `2.30` (was `2.50`) | `[0.80, 1.70]` | `1.07` (was `0.99`) | **FAIL** (was PASS) |
-| `a=2` (`config_b`, medium) | 3.3 mm, 900 | accept | `[2.40, 3.60]` | `2.10` (was `2.30`) | `[0.80, 1.70]` | `0.99` (was `0.95`) | **FAIL** |
+| `a=2` (`config_b`, medium) | 3.3 mm, 900 | accept | `[2.40, 3.60]` | `2.90` (`2.10` with gaps in the set-up; was `2.30`) | `[0.80, 1.70]` | `1.04` (`0.99` with gaps; was `0.95`) | **PASS** (corrected set-up; FAIL with gaps) |
 | `a=2` (`config_c`, fine) | 2.5 mm, 2400 | accept | `[2.40, 3.60]` | `3.10` (was `3.30`) | `[0.80, 1.70]` | `1.03` (was `0.99`) | **PASS** |
 | `a=3` (`config_sweep_a3`) | 5.0 mm | accept | `[3.95, 4.78]` | `3.90` (was `4.10`) | `[0.95, 2.02]` | `1.23` (was `1.17`) | **FAIL** (was PASS) |
 | `a=6` (`config_sweep_a6`) | 5.0 mm | accept | `[6.27, 7.59]` | `7.50` (was `7.90`) | `[1.22, 2.66]` | `1.56` (was `1.52`) | **PASS** (was FAIL) |
@@ -266,9 +266,9 @@ so these bands cannot choose between the walls.
 
 **The 3.3 mm entries above have gaps.** Their 15 mm floor depth and 15 mm periodic width hold
 4.55 layers of 3.3 mm. Four are placed, so the floor starts 1.8 mm below the bed and the
-periodic direction is 1.8 mm short of parcels. This is `config_b` as shipped, and it was so
-before and after the wall update. With a floor and a width of 13.2 mm, which hold four whole
-layers (extra runs, not gates; nothing else changed):
+periodic direction is 1.8 mm short of parcels. `config_b` was set up like this until 2026-12-27.
+With a floor and a width of 13.2 mm, which hold four whole layers (`a=2` is `config_b` as it is
+now; the others are extra runs, not gates):
 
 | Case (band) | 5.0 mm | 3.3 mm as run above | 3.3 mm, whole layers | 2.5 mm |
 |---|---:|---:|---:|---:|
@@ -277,6 +277,11 @@ layers (extra runs, not gates; nothing else changed):
 | `a=2` (`[2.40, 3.60]`) | `2.30` | `2.10` | `2.90` | `3.10` |
 
 Run-out then rises steadily with refinement. The `a=1` height stays low (`0.73 < 0.75`).
+
+**`config_b` passes because its set-up was corrected, not because of the present wall.** The
+earlier averaged wall passes the corrected case too, with `3.10` and height `1.00`. Measured
+between layer centres, the distance is now `3.300 mm` across the periodic seam and from the floor
+to the bed; both were `5.100 mm`. Bands, spacing, timestep, material and column are unchanged.
 
 **Comparison without a wall model.** The same columns on a 25 mm bed of real parcels, where the
 frozen floor is far from the flow, give a reference for the floor. Mean distance of the column
@@ -343,12 +348,11 @@ not vacuous).
    `a=6` (`7.10` in `[6.27, 7.59]`, now `7.50`, see item 3) inside
    their experimental bands at the time. The claim at the time that all three `a=2`
    resolutions also passed is not reproduced by current `main`; see item 5.
-5. **`a=2` resolution study FAILS at the coarse and medium resolutions:** run-out is
-   `2.30` (`config_a`, 5.0 mm), `2.10` (`config_b`, 3.3 mm, 900 particles) and `3.10`
-   (`config_c`, 2.5 mm) against `[2.40, 3.60]`; all heights are in band. The run-out is
-   not monotone in resolution, so this study does not demonstrate convergence. The dip at
-   3.3 mm comes from gaps in `config_b` (section 4): with whole layers it gives `2.90`.
-   `config_a` and `config_b` exit non-zero and the band is not widened.
+5. **`a=2` resolution study FAILS at the coarse resolution:** run-out is `2.30` (`config_a`,
+   5.0 mm), `2.90` (`config_b`, 3.3 mm, 900 particles) and `3.10` (`config_c`, 2.5 mm) against
+   `[2.40, 3.60]`; all heights are in band. `config_b` gave `2.10` until gaps in its set-up were
+   closed (section 4). Run-out still rises with refinement, so this study does not demonstrate
+   convergence. `config_a` exits non-zero and the band is not widened.
 
 ---
 
@@ -587,9 +591,15 @@ are excluded from `ci_validation.py` external validation claims:
     - Dam break in the `soil_sph_core` unit test and in `wcsph_verify/mpi_invariance.py`: the right wall had 2 of 3 layers and the floor 45 of 46. The unit test's surge front `1.953` and height `0.739` do not change.
     - Rigid-body impact unit test: the block had 1 of 2 layers. Its mass `2.25` → `4.50 g`, peak bed reaction `3.20` → `4.79 N`, final speed `-0.083` → `-0.167 m/s`.
     - `two_stage_run`: a four-layer cube held 27 parcels, and the test expected 27. It now holds and expects 64.
-  - **Shipped configs that do not hold whole layers (unchanged, now warned):** `column_collapse` `config_b` (floor depth and periodic width 4.55 layers, section 4), the Lube 3 mm config (floor length 106.67 layers, at its far ends) and the four `bench_spheric_test2` tanks.
+  - **Shipped configs that do not hold whole layers (now warned):** `column_collapse` `config_b` (floor depth and periodic width 4.55 layers, corrected in the next entry), the Lube 3 mm config (floor length 106.67 layers, at its far ends) and the four `bench_spheric_test2` tanks.
   - **Same round-off in the profile bins:** the centre-height bin could be one bin too far left, and some collapse profiles lacked their last bin on the right. Reported metrics are unchanged: `column_collapse` sweep, `free_surface_profile` (toe `0.04750`, `A_n` `0.7150`, `t95` `0.1000`) and Lube at 3 mm (runout `0.469`). The `free_surface_profile` centre heights move by less than `1e-14` of their value.
   - No band, tolerance, config or calibration changed.
+- **2026-12-27** (`column_collapse` `config_b` set-up; `x86_64` Linux):
+  - **Why:** its 15 mm floor depth and periodic width hold 4.55 layers of 3.3 mm. Four were placed, which left 1.8 mm empty under the bed and across the periodic seam.
+  - **Change:** `y_high`, both blocks and the floor depth (with `z_low`) are now 13.2 mm, four whole layers. The parcel counts stay at 1248 in the floor and 900 in the column. The last 2.6 mm of the floor in `x`, beyond the deposit, stay empty.
+  - **FAIL → PASS:** run-out `2.10` → `2.90`, height `0.99` → `1.04`. This is a corrected set-up, not a success of the present wall: the earlier averaged wall gives `3.10` and passes too.
+  - The other seven sweep cases are unchanged, and `sweep.py` still exits non-zero on `a=0.5`, `a=1`, `config_a` and `a=3`. No band or limit changed.
+  - **New warning:** a block of whole layers in a slightly longer periodic domain leaves the same gap and printed nothing. It is now reported when the gap is shorter than the kernel support and no other block fills it. No shipped config triggers it.
 
 ---
 
