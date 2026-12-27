@@ -34,6 +34,16 @@ impl Plugin for SphAtomInsertPlugin {
 /// Fraction of a layer by which an extent may miss a whole layer count through round-off.
 const LAYER_ROUND_OFF: f64 = 1.0e-6;
 
+/// Smallest empty part of a layer that is reported as a gap.
+const MIN_GAP: f64 = 0.01;
+
+const AXES: [&str; 3] = ["x", "y", "z"];
+
+/// Smoothing length of a block's particles.
+fn smoothing_length(ins: &SphInsertConfig) -> f64 {
+    ins.h_factor.unwrap_or(1.3) * ins.spacing
+}
+
 /// Extent of `[min, max]` in layers, exact when it is a whole number up to round-off.
 fn layers_in(min: f64, max: f64, spacing: f64) -> f64 {
     let layers = (max - min) / spacing;
@@ -57,6 +67,12 @@ fn lattice_axis(min: f64, max: f64, spacing: f64) -> Vec<f64> {
     }
 }
 
+/// Whether the block leaves part of a layer empty along axis `d`.
+fn partial_layer(ins: &SphInsertConfig, d: usize) -> bool {
+    let layers = layers_in(ins.region_min[d], ins.region_max[d], ins.spacing);
+    layers > 1.0 && layers.fract() > MIN_GAP
+}
+
 /// Warning for each axis on which a wall, or a block along a periodic axis, leaves part of a
 /// layer empty.
 fn partial_layer_warnings(ins: &SphInsertConfig, periodic: [bool; 3]) -> Vec<String> {
@@ -64,18 +80,65 @@ fn partial_layer_warnings(ins: &SphInsertConfig, periodic: [bool; 3]) -> Vec<Str
     let mut warnings = Vec::new();
     for d in 0..3 {
         let layers = layers_in(ins.region_min[d], ins.region_max[d], ins.spacing);
-        let gap = layers.fract();
-        if layers > 1.0 && gap > 0.01 && (frozen || periodic[d]) {
+        if partial_layer(ins, d) && (frozen || periodic[d]) {
             warnings.push(format!(
                 "WARNING: a [[sph.insert]] block of '{}'{} is {layers:.2} layers long along {}; \
                  only {} fit, so {:.2e} m at its upper side stay empty. Use a whole multiple of \
                  the spacing to avoid the gap.",
                 ins.material,
                 if frozen { " (frozen)" } else { "" },
-                ["x", "y", "z"][d],
+                AXES[d],
                 layers.floor(),
-                gap * ins.spacing,
+                layers.fract() * ins.spacing,
             ));
+        }
+    }
+    warnings
+}
+
+/// Range filled by the cells of a block along axis `d`.
+fn filled_range(ins: &SphInsertConfig, d: usize) -> [f64; 2] {
+    let layers = lattice_axis(ins.region_min[d], ins.region_max[d], ins.spacing);
+    let half = 0.5 * ins.spacing;
+    [layers[0] - half, layers[layers.len() - 1] + half]
+}
+
+/// Warning for each block of whole layers that a periodic axis outreaches by less than the kernel
+/// support, unless another block fills the gap.
+fn periodic_gap_warnings(
+    inserts: &[SphInsertConfig],
+    low: [f64; 3],
+    high: [f64; 3],
+    periodic: [bool; 3],
+) -> Vec<String> {
+    let mut warnings = Vec::new();
+    for (i, ins) in inserts.iter().enumerate() {
+        let slack = MIN_GAP * ins.spacing;
+        let overlap = |a: [f64; 2], b: [f64; 2]| a[1].min(b[1]) - a[0].max(b[0]) > slack;
+        for d in (0..3).filter(|&d| periodic[d]) {
+            let filled = filled_range(ins, d);
+            let gap = high[d] - low[d] - (filled[1] - filled[0]);
+            if gap <= slack || gap >= 2.0 * smoothing_length(ins) || partial_layer(ins, d) {
+                continue;
+            }
+            let bridged = inserts.iter().enumerate().any(|(j, other)| {
+                let range = filled_range(other, d);
+                j != i
+                    && (overlap(range, [low[d], filled[0]]) || overlap(range, [filled[1], high[d]]))
+                    && (0..3)
+                        .filter(|&e| e != d)
+                        .all(|e| overlap(filled_range(ins, e), filled_range(other, e)))
+            });
+            if !bridged {
+                warnings.push(format!(
+                    "WARNING: the periodic images of a [[sph.insert]] block of '{}'{} are \
+                     {gap:.2e} m apart along periodic {}, less than the kernel support. Make the \
+                     block and the domain equally long to avoid the gap.",
+                    ins.material,
+                    if ins.frozen.unwrap_or(false) { " (frozen)" } else { "" },
+                    AXES[d],
+                ));
+            }
         }
     }
     warnings
@@ -167,17 +230,20 @@ pub fn sph_insert_atoms(
         _ => return,
     };
 
+    if owns_position(&domain, &domain.boundaries_low) {
+        let (low, high) = (domain.boundaries_low, domain.boundaries_high);
+        let periodic = domain.periodic_flags();
+        let partial = inserts.iter().flat_map(|ins| partial_layer_warnings(ins, periodic));
+        for warning in partial.chain(periodic_gap_warnings(inserts, low, high, periodic)) {
+            eprintln!("{warning}");
+        }
+    }
+
     // Precompute the global count across all insert blocks so every rank records
     // the exact authoritative `natoms` and assigns identical global tags
     // regardless of MPI domain decomposition.
-    let warns = owns_position(&domain, &domain.boundaries_low);
     let mut total_points: u64 = 0;
     for ins in inserts {
-        if warns {
-            for warning in partial_layer_warnings(ins, domain.periodic_flags()) {
-                eprintln!("{warning}");
-            }
-        }
         let nx = lattice_axis(ins.region_min[0], ins.region_max[0], ins.spacing).len() as u64;
         let ny = lattice_axis(ins.region_min[1], ins.region_max[1], ins.spacing).len() as u64;
         let nz = lattice_axis(ins.region_min[2], ins.region_max[2], ins.spacing).len() as u64;
@@ -200,7 +266,7 @@ pub fn sph_insert_atoms(
         let model = *table.model(mat_idx);
         let rho0 = ins.rest_density.unwrap_or_else(|| model.ref_density());
         let p0 = model.eos_pressure(rho0);
-        let h = ins.h_factor.unwrap_or(1.3) * ins.spacing;
+        let h = smoothing_length(ins);
         let mass = rho0 * ins.spacing.powi(3);
         let vel = ins.velocity.unwrap_or([0.0, 0.0, 0.0]);
         let t0 = ins.initial_temperature.unwrap_or(0.0);
@@ -311,6 +377,7 @@ pub fn sph_insert_atoms(
 #[cfg(test)]
 mod tests {
     use super::*;
+    use std::slice::from_ref;
 
     #[test]
     fn lattice_axis_cell_centered() {
@@ -352,21 +419,54 @@ mod tests {
         }
     }
 
-    #[test]
-    fn partial_walls_and_periodic_blocks_are_reported() {
-        let block = |frozen: bool| SphInsertConfig {
+    fn block(region_min: [f64; 3], region_max: [f64; 3]) -> SphInsertConfig {
+        SphInsertConfig {
             material: "sand".into(),
-            region_min: [-0.13, 0.0, -0.0165],
-            region_max: [0.13, 0.015, 0.0],
+            region_min,
+            region_max,
             spacing: 0.0033,
             velocity: None,
             rest_density: None,
             h_factor: None,
-            frozen: Some(frozen),
+            frozen: None,
             initial_temperature: None,
             boundary_velocity: None,
             hydrostatic_init: None,
             wall_friction: None,
+        }
+    }
+
+    #[test]
+    fn whole_blocks_in_a_longer_periodic_domain_are_reported() {
+        let gaps = |blocks: &[SphInsertConfig], y_high: f64, periodic: bool| {
+            let (low, high) = ([-0.15, 0.0, -0.015], [0.15, y_high, 0.2]);
+            periodic_gap_warnings(blocks, low, high, [false, periodic, false])
+        };
+        let column = |y: [f64; 2]| block([-0.0264, y[0], 0.0], [0.0264, y[1], 0.0495]);
+        let whole = column([0.0, 0.0132]);
+        let found = gaps(from_ref(&whole), 0.015, true);
+        assert_eq!(found.len(), 1, "{found:?}");
+        assert!(found[0].contains("1.80e-3 m apart along periodic y"), "{found:?}");
+        // A gap shared by both sides, and one missing layer.
+        assert_eq!(gaps(&[column([0.0009, 0.0141])], 0.015, true).len(), 1);
+        assert_eq!(gaps(from_ref(&whole), 0.0165, true).len(), 1);
+
+        assert!(gaps(from_ref(&whole), 0.0132, true).is_empty(), "no gap");
+        assert!(gaps(from_ref(&whole), 0.015, false).is_empty(), "walls, not periodic");
+        assert!(gaps(from_ref(&whole), 0.0220, true).is_empty(), "separate bodies");
+        let filler = column([0.0132, 0.0165]);
+        assert!(gaps(&[whole.clone(), filler], 0.0165, true).is_empty(), "filled by a neighbour");
+        let elsewhere = block([0.05, 0.0132, 0.0], [0.0632, 0.0165, 0.0495]);
+        assert_eq!(gaps(&[whole, elsewhere], 0.0165, true).len(), 1, "neighbour is not in line");
+        // The partial-layer warning already covers this one.
+        assert!(gaps(&[column([0.0, 0.015])], 0.015, true).is_empty());
+    }
+
+    #[test]
+    fn partial_walls_and_periodic_blocks_are_reported() {
+        let block = |frozen: bool| SphInsertConfig {
+            frozen: Some(frozen),
+            ..block([-0.13, 0.0, -0.0165], [0.13, 0.015, 0.0])
         };
         let wall = partial_layer_warnings(&block(true), [false, true, false]);
         assert_eq!(wall.len(), 2, "{wall:?}");
