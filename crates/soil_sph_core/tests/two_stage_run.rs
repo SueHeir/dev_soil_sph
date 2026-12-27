@@ -77,7 +77,7 @@ fn splitting_a_run_into_stages_changes_nothing() {
         rows
     };
     let whole = state(&[(100, 1.0e-6)]);
-    assert_eq!(whole.len(), 27);
+    assert_eq!(whole.len(), 64);
     assert!(whole.iter().any(|row| row.2 != [0.0; 3]));
     assert_eq!(state(&[(50, 1.0e-6), (50, 1.0e-6)]), whole);
 }
