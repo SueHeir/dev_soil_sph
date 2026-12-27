@@ -277,6 +277,38 @@ mod tests {
     }
 
     #[test]
+    fn whole_multiples_give_every_layer() {
+        // Region bounds as a config file states them: decimals, or a computed sum.
+        let decimal = |x: f64| format!("{x:.10}").parse::<f64>().unwrap();
+        for spacing in [0.001, 0.0025, 0.005, 0.00625, 0.0125, 0.025, 0.05, 0.1, 1.0 / 60.0] {
+            for min in [-0.5125, -0.4125, -0.05, 0.0, 0.03, 0.1, 0.6, 7.0] {
+                for n in 1..=120 {
+                    let max = min + n as f64 * spacing;
+                    for max in [max, decimal(max), max.next_down(), max.next_up()] {
+                        let layers = lattice_axis(min, max, spacing);
+                        assert_eq!(layers.len(), n, "[{min}, {max}] at spacing {spacing}");
+                        assert!((layers[0] - min - 0.5 * spacing).abs() < 1e-12);
+                        assert!((max - layers[n - 1] - 0.5 * spacing).abs() < 1e-9);
+                    }
+                }
+            }
+        }
+    }
+
+    #[test]
+    fn partial_layers_are_still_left_out() {
+        for (min, max, spacing, layers) in [
+            (-0.015, 0.0, 0.0033, 4),    // 4.55
+            (-0.16, 0.16, 0.003, 106),   // 106.67
+            (0.6635, 0.8246, 0.0275, 5), // 5.86
+            (0.0, 0.2999, 0.1, 2),       // 2.999
+            (0.0, 0.30001, 0.1, 3),
+        ] {
+            assert_eq!(lattice_axis(min, max, spacing).len(), layers);
+        }
+    }
+
+    #[test]
     fn lattice_axis_thin_slab_single_layer() {
         let ys = lattice_axis(0.0, 0.1, 0.25); // extent < spacing
         assert_eq!(ys.len(), 1);

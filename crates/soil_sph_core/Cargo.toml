@@ -32,3 +32,8 @@ required-features = ["mpi_backend"]
 name = "mpi_floor_ranks"
 harness = false
 required-features = ["mpi_backend"]
+
+[[test]]
+name = "mpi_lattice_layers"
+harness = false
+required-features = ["mpi_backend"]
