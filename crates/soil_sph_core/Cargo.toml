@@ -52,3 +52,8 @@ required-features = ["mpi_backend"]
 name = "mpi_pair_setup"
 harness = false
 required-features = ["mpi_backend"]
+
+[[test]]
+name = "mpi_plate_force"
+harness = false
+required-features = ["mpi_backend"]

@@ -1068,7 +1068,8 @@ impl Plugin for SphGravityPlugin {
 // ── Boundary freeze ──────────────────────────────────────────────────────────
 
 /// Net reaction of the bed on the **driven** rigid boundary (footpad), plus its
-/// mean height — updated each step by [`sph_freeze_boundary`]. `force` is the
+/// mean height, summed over all ranks — updated each step by [`sph_freeze_boundary`]
+/// and kept while no particle is driven. `force` is the
 /// SPH bed force (gravity excluded); `z` is the footpad's mean height (sinkage =
 /// initial − current).
 #[derive(Default, Clone, Copy)]
@@ -1078,16 +1079,13 @@ pub struct SphPlateForce {
     pub n: usize,
 }
 
-/// Freeze boundary particles: pin each to its prescribed velocity (`boundary_vel`
-/// — `[0,0,0]` static floor/wall, or a driven footpad velocity) and zero its
-/// force, so it moves rigidly while still participating in the SPH sums. For the
-/// **driven** set, first accumulate the net bed reaction (the force the bed exerts
-/// before it is zeroed) into [`SphPlateForce`]. Runs at PostForce, after all force
-/// contributions. No-op when there are no boundary particles.
+/// Update system: records the bed reaction on the driven boundary, then zeroes the force and pins
+/// the velocity of every boundary particle.
 pub fn sph_freeze_boundary(
     mut atoms: ResMut<Atom>,
     registry: Res<AtomDataRegistry>,
     mut plate: ResMut<SphPlateForce>,
+    comm: Res<CommResource>,
 ) {
     let sph = registry.expect::<SphAtom>("sph_freeze_boundary");
     let mut fsum = [0.0f64; 3];
@@ -1109,6 +1107,11 @@ pub fn sph_freeze_boundary(
         }
         atoms.force[i] = [0.0; 3];
         atoms.vel[i] = bv; // pin to prescribed velocity (static or driven)
+    }
+    if comm.size() > 1 {
+        fsum = fsum.map(|f| comm.0.all_reduce_sum_f64(f));
+        zsum = comm.0.all_reduce_sum_f64(zsum);
+        npl = comm.0.all_reduce_sum_f64(npl as f64) as usize;
     }
     if npl > 0 {
         *plate = SphPlateForce { force: fsum, z: zsum / npl as f64, n: npl };
