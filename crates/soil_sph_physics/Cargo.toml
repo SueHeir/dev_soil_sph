@@ -8,6 +8,7 @@ description = "dev_soil_sph — the per-step SPH pipeline: density/velocity-grad
 
 [dependencies]
 soil_core.workspace = true
+soil_print.workspace = true
 grass_app.workspace = true
 grass_scheduler.workspace = true
 soil_sph_kernel.workspace = true

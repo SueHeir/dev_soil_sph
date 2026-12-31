@@ -643,6 +643,7 @@ dependencies = [
  "grass_scheduler",
  "serde",
  "soil_core",
+ "soil_print",
  "soil_sph_atom",
  "soil_sph_constitutive",
  "soil_sph_kernel",

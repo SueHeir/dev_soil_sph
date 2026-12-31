@@ -8,7 +8,7 @@ use std::time::{Duration, Instant};
 
 const STEPS: usize = 10;
 const TIME_LIMIT: Duration = Duration::from_secs(60);
-/// Printed by a rank that reaches the time limit.
+/// Printed by a rank that reaches the time limit, and the name of the file it leaves.
 const DEADLOCK: &str = "rank does not end";
 
 #[derive(Clone, Copy, PartialEq)]
@@ -55,7 +55,7 @@ const CASES: [Case; 14] = [
     Case { sparse: true, ..case("empty_ranks", |n| vec![(n / 2, Density)]) },
     Case { step: 4, ..case("force", |n| vec![(n - 1, Force)]) },
     Case { step: 5, ..case("force_next_step", |n| vec![(n - 1, Force)]) },
-    Case { step: STEPS, ..case("force_last_step", |n| vec![(n / 2 - 1, Force)]) },
+    Case { step: STEPS, ..case("force_last_step", |n| vec![((n - 1) / 2, Force)]) },
     Case { step: 0, ..case("setup", |n| vec![(n - 1, Velocity)]) },
 ];
 
@@ -163,11 +163,16 @@ fn set_up(
     }
 }
 
-fn config(ranks: i32, sparse: bool) -> String {
+fn config(ranks: i32, sparse: bool, mode: Mode) -> String {
     let (x_min, x_max) = match (sparse, ranks) {
         (false, _) => (0.0, 0.16),
         (true, 2) => (0.08, 0.16),
         (true, _) => (0.08, 0.12),
+    };
+    let restart = match mode {
+        Mode::Save => "interval = 1",
+        Mode::Resume => "read = true",
+        _ => "",
     };
     format!(
         r#"
@@ -215,27 +220,49 @@ region_min = [{x_min}, 0.0, 0.0]
 region_max = [{x_max}, 0.02, 0.02]
 spacing = 0.005
 initial_temperature = 1.0e-5
+[restart]
+format = "json"
+{restart}
 [[run]]
+save_at_end = {save}
 steps = {STEPS}
 thermo = {STEPS}
 dt = 2.5e-5
-"#
+"#,
+        save = matches!(mode, Mode::Save),
     )
 }
 
-/// Runs one rank; unless `catch`, the stop ends the process as it does for a user.
-fn run_rank(ranks: i32, name: &str, catch: bool, out: &Path) {
-    std::thread::spawn(|| {
+/// What a run does besides running its case.
+#[derive(Clone, Copy, Debug, PartialEq)]
+enum Mode {
+    /// Report the stop.
+    Catch,
+    /// End the process on a stop, as it does for a user.
+    Exit,
+    /// As `Catch`, with a checkpoint after every step.
+    Save,
+    /// As `Catch`, from the newest checkpoint.
+    Resume,
+}
+
+const MODES: [Mode; 4] = [Mode::Catch, Mode::Exit, Mode::Save, Mode::Resume];
+
+/// Runs one rank, with its checkpoints next to the directory `out`.
+fn run_rank(ranks: i32, name: &str, mode: Mode, out: &Path) {
+    let marker = out.join(DEADLOCK);
+    std::thread::spawn(move || {
         std::thread::sleep(TIME_LIMIT);
+        std::fs::write(marker, "").unwrap();
         eprintln!("{DEADLOCK}");
         std::process::exit(124);
     });
     let case = CASES.iter().find(|c| c.name == name).unwrap();
     let mut app = App::new();
-    app.add_resource(Config::from_str(&config(ranks, case.sparse)));
+    app.add_resource(Config::from_str(&config(ranks, case.sparse, mode)));
     app.add_resource(Input {
         filename: String::new(),
-        output_dir: Some(out.to_str().unwrap().into()),
+        output_dir: Some(out.parent().unwrap().to_str().unwrap().into()),
     });
     app.add_plugins(CorePlugins)
         .add_plugins(SphDefaultPlugins)
@@ -247,7 +274,7 @@ fn run_rank(ranks: i32, name: &str, catch: bool, out: &Path) {
         ParticleSimScheduleSet::PreForce,
     );
     app.add_update_system(inject_force.before("sph_freeze"), ParticleSimScheduleSet::PostForce);
-    if !catch {
+    if mode == Mode::Exit {
         app.start();
         return;
     }
@@ -286,12 +313,12 @@ struct Report {
     particles: Vec<String>,
 }
 
-/// Exit status, standard error and reports of `case` under `mpirun`.
+/// Exit status, standard error and reports of `case` under `mpirun`, started in `dir`.
 ///
 /// `mpirun` itself can hang after its ranks have failed; only then is the case run again.
-fn launch(ranks: i32, case: &str, mode: &str) -> (ExitStatus, String, Vec<Report>) {
+fn launch(dir: &Path, ranks: i32, case: &str, mode: Mode) -> (ExitStatus, String, Vec<Report>) {
     for _ in 0..3 {
-        if let Some(result) = attempt(ranks, case, mode) {
+        if let Some(result) = attempt(dir, ranks, case, mode) {
             return result;
         }
         println!("{case}, {ranks} ranks: mpirun does not end, although no rank hangs");
@@ -300,17 +327,19 @@ fn launch(ranks: i32, case: &str, mode: &str) -> (ExitStatus, String, Vec<Report
 }
 
 /// One launch; `None` if `mpirun` outlives the time limit of its ranks and had to be killed.
-fn attempt(ranks: i32, case: &str, mode: &str) -> Option<(ExitStatus, String, Vec<Report>)> {
-    let out = PathBuf::from(env!("CARGO_TARGET_TMPDIR")).join(format!(
-        "mpi_nonfinite_stop_{}_{ranks}_{case}_{mode}",
-        std::process::id()
-    ));
+fn attempt(
+    dir: &Path,
+    ranks: i32,
+    case: &str,
+    mode: Mode,
+) -> Option<(ExitStatus, String, Vec<Report>)> {
+    let out = dir.join("out");
     std::fs::create_dir_all(&out).unwrap();
     let log = out.join("stderr.txt");
     let mut child = Command::new("mpirun")
         .args(["--oversubscribe", "-np", &ranks.to_string()])
         .arg(std::env::current_exe().unwrap())
-        .args(["--rank-run", &ranks.to_string(), case, mode])
+        .args(["--rank-run", &ranks.to_string(), case, &format!("{mode:?}")])
         .arg(&out)
         .stdout(std::fs::File::create(out.join("stdout.txt")).unwrap())
         .stderr(std::fs::File::create(&log).unwrap())
@@ -329,7 +358,8 @@ fn attempt(ranks: i32, case: &str, mode: &str) -> Option<(ExitStatus, String, Ve
         std::thread::sleep(Duration::from_millis(20));
     };
     let stderr = String::from_utf8_lossy(&std::fs::read(&log).unwrap()).into_owned();
-    assert!(!stderr.contains(DEADLOCK), "{case}, {ranks} ranks: {DEADLOCK}\n{stderr}");
+    let hangs = stderr.contains(DEADLOCK) || out.join(DEADLOCK).exists();
+    assert!(!hangs, "{case}, {ranks} ranks: {DEADLOCK}\n{stderr}");
     let reports = (0..ranks).filter_map(|rank| {
         let text = std::fs::read_to_string(out.join(format!("rank_{rank}.txt"))).ok()?;
         let mut lines = text.lines().map(String::from);
@@ -345,9 +375,39 @@ fn attempt(ranks: i32, case: &str, mode: &str) -> Option<(ExitStatus, String, Ve
     status.map(|status| (status, stderr, reports))
 }
 
-fn check(case: &Case, ranks: i32, clean: &mut Vec<String>) {
+/// Step of the newest checkpoint of `rank`, counted from 1.
+fn newest_checkpoint(dir: &Path, rank: i32) -> usize {
+    let suffix = format!("_rank{rank}.json");
+    let files = std::fs::read_dir(dir.join("restart")).unwrap();
+    let steps = files.filter_map(|file| {
+        let name = file.unwrap().file_name().into_string().unwrap();
+        name.strip_prefix("restart_")?.strip_suffix(&suffix)?.parse::<usize>().ok()
+    });
+    1 + steps.max().unwrap()
+}
+
+/// The newest checkpoint after a stop must be from the step before it, and must resume.
+fn check_checkpoint(dir: &Path, name: &str, ranks: i32) {
+    let case = CASES.iter().find(|c| c.name == name).unwrap();
+    let (_, stderr, reports) = launch(dir, ranks, name, Mode::Save);
+    assert_eq!(reports.len(), ranks as usize, "{name}, {ranks} ranks: no report\n{stderr}");
+    for (rank, report) in reports.iter().enumerate() {
+        assert!(report.message.contains("non-finite"), "{name}, {ranks} ranks: no stop");
+        let step = newest_checkpoint(dir, rank as i32);
+        assert_eq!(step, case.step - 1, "{name}, {ranks} ranks: newest checkpoint of {rank}");
+    }
+    let (status, stderr, reports) = launch(dir, ranks, "clean", Mode::Resume);
+    assert!(status.success(), "{name}, {ranks} ranks: cannot resume: {status}\n{stderr}");
+    assert!(reports.iter().all(|r| r.message.is_empty() && r.steps == STEPS));
+    let particles: usize = reports.iter().map(|r| r.particles.len()).sum();
+    assert_eq!(particles, 32 * 4 * 7, "{name}, {ranks} ranks: particles after resuming");
+    std::fs::remove_dir_all(dir.join("restart")).unwrap();
+    println!("{name}, {ranks} ranks: resumed from step {}", case.step - 1);
+}
+
+fn check(dir: &Path, case: &Case, ranks: i32, clean: &mut Vec<String>) {
     let name = case.name;
-    let (status, stderr, reports) = launch(ranks, name, "catch");
+    let (status, stderr, reports) = launch(dir, ranks, name, Mode::Catch);
     assert!(status.success(), "{name}, {ranks} ranks: {status}\n{stderr}");
     assert_eq!(reports.len(), ranks as usize, "{name}, {ranks} ranks: a rank did not report");
     for (rank, report) in reports.iter().enumerate() {
@@ -374,7 +434,7 @@ fn check(case: &Case, ranks: i32, clean: &mut Vec<String>) {
         assert_eq!(report.steps, case.step, "{name}, {ranks} ranks: stopped at another step");
     }
 
-    let (status, stderr, _) = launch(ranks, name, "exit");
+    let (status, stderr, _) = launch(dir, ranks, name, Mode::Exit);
     assert!(!status.success(), "{name}, {ranks} ranks: the stop must fail the run");
     assert!(stderr.contains(expected.as_str()), "{name}, {ranks} ranks: no message in\n{stderr}");
     let others = stderr.lines().filter(|l| l.contains("non-finite") && !l.contains(expected));
@@ -386,13 +446,22 @@ fn main() {
     let args: Vec<String> = std::env::args().collect();
     if let [_, flag, ranks, case, mode, out] = args.as_slice() {
         if flag == "--rank-run" {
-            return run_rank(ranks.parse().unwrap(), case, mode == "catch", Path::new(out));
+            let mode = MODES.into_iter().find(|m| format!("{m:?}") == *mode).unwrap();
+            return run_rank(ranks.parse().unwrap(), case, mode, Path::new(out));
         }
     }
+    let dir = PathBuf::from(env!("CARGO_TARGET_TMPDIR"))
+        .join(format!("mpi_nonfinite_stop_{}", std::process::id()));
     for ranks in [2, 4] {
         let mut clean = Vec::new();
         for case in &CASES {
-            check(case, ranks, &mut clean);
+            check(&dir, case, ranks, &mut clean);
         }
     }
+    for ranks in [1, 2, 4] {
+        for name in ["last_rank", "last_rank_temperature", "force", "force_last_step"] {
+            check_checkpoint(&dir, name, ranks);
+        }
+    }
+    std::fs::remove_dir_all(&dir).unwrap();
 }

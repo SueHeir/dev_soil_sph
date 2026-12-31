@@ -1209,8 +1209,14 @@ impl Plugin for SphPhysicsPlugin {
             sph_freeze_boundary.label("sph_freeze"),
             ParticleSimScheduleSet::PostForce,
         )
-        // At the end of each step, before a rebuild can separate the particle from its neighbors.
-        .add_update_system(sph_check_velocity, ParticleSimScheduleSet::PostFinalIntegration)
+        // At the end of each step, before a rebuild can separate the particle from its neighbors
+        // and before a checkpoint can keep the bad state.
+        .add_update_system(
+            sph_check_velocity
+                .before(soil_print::write_restart)
+                .before(soil_print::check_stage_end_save),
+            ParticleSimScheduleSet::PostFinalIntegration,
+        )
         // Velocities from the set-up of a stage, before they move a particle out of the domain.
         .add_update_system(
             sph_check_velocity.run_if(|run: Res<RunState>| run.cycle_count.last() == Some(&0)),
