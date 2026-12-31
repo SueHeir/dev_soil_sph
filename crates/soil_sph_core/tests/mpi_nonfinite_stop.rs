@@ -7,15 +7,19 @@ use std::process::{Command, ExitStatus};
 use std::time::{Duration, Instant};
 
 const STEPS: usize = 10;
-const FAULT_STEP: usize = 5;
 const TIME_LIMIT: Duration = Duration::from_secs(60);
+/// Printed by a rank that reaches the time limit.
+const DEADLOCK: &str = "rank does not end";
 
 #[derive(Clone, Copy, PartialEq)]
 enum Field {
     Density,
     Temperature,
+    Force,
+    /// Velocity set by a set-up system.
+    Velocity,
 }
-use Field::{Density, Temperature};
+use Field::{Density, Force, Temperature, Velocity};
 
 /// Faults as (rank, field), and the fault that must be named.
 struct Case {
@@ -24,18 +28,23 @@ struct Case {
     sparse: bool,
     /// Whether every ghost gets non-finite rates, which no result may depend on.
     ghosts: bool,
+    /// Whether every wall particle gets a non-finite force, which the wall discards.
+    walls: bool,
+    /// Step of the faults; 0 is the set-up.
+    step: usize,
     faults: fn(i32) -> Vec<(i32, Field)>,
     named: Option<usize>,
 }
 
 const fn case(name: &'static str, faults: fn(i32) -> Vec<(i32, Field)>) -> Case {
-    Case { name, sparse: false, ghosts: false, faults, named: Some(0) }
+    Case { name, sparse: false, ghosts: false, walls: false, step: 5, faults, named: Some(0) }
 }
 
-const CASES: [Case; 9] = [
-    // The first case gives the state that the second must repeat.
+const CASES: [Case; 14] = [
+    // The first case gives the state that the next two must repeat.
     Case { named: None, ..case("clean", |_| vec![]) },
     Case { named: None, ghosts: true, ..case("ghosts", |_| vec![]) },
+    Case { named: None, walls: true, ..case("walls", |_| vec![]) },
     case("first_rank", |_| vec![(0, Density)]),
     case("last_rank", |n| vec![(n - 1, Density)]),
     case("last_rank_temperature", |n| vec![(n - 1, Temperature)]),
@@ -44,15 +53,39 @@ const CASES: [Case; 9] = [
     // Density is checked first, so it is named although its rank is higher.
     Case { named: Some(1), ..case("two_fields", |n| vec![(0, Temperature), (n - 1, Density)]) },
     Case { sparse: true, ..case("empty_ranks", |n| vec![(n / 2, Density)]) },
+    Case { step: 4, ..case("force", |n| vec![(n - 1, Force)]) },
+    Case { step: 5, ..case("force_next_step", |n| vec![(n - 1, Force)]) },
+    Case { step: STEPS, ..case("force_last_step", |n| vec![(n / 2 - 1, Force)]) },
+    Case { step: 0, ..case("setup", |n| vec![(n - 1, Velocity)]) },
 ];
 
 /// Fault injection on this rank, and the message expected for each injected fault.
 #[derive(Default)]
 struct Injection {
+    case: String,
     step: usize,
+    fault_step: usize,
     ghosts: bool,
+    walls: bool,
     fields: Vec<Field>,
     messages: Vec<String>,
+}
+
+impl Injection {
+    /// Records the message expected for a fault in `quantity` of particle `i`.
+    fn expect(&mut self, quantity: &str, atoms: &Atom, i: usize, rank: i32) {
+        self.messages.push(format!(
+            "non-finite {quantity}: tag={} position={:?} rank={rank}",
+            atoms.tag[i], atoms.pos[i]
+        ));
+    }
+}
+
+/// The particle that gets the faults of a rank: a mobile one, as walls are not integrated.
+fn target(atoms: &Atom, sph: &SphAtom) -> usize {
+    let local = 0..atoms.nlocal() as usize;
+    let mobile: Vec<_> = local.filter(|&i| sph.is_boundary[i] <= 0.5).collect();
+    mobile[mobile.len() / 2]
 }
 
 fn inject(
@@ -71,29 +104,62 @@ fn inject(
             sph.lap_t[i] = f64::INFINITY;
         }
     }
-    if injection.step != FAULT_STEP {
+    if injection.step != injection.fault_step {
         return;
     }
-    // The density of wall particles is not integrated.
-    let mobile: Vec<_> = (0..local).filter(|&i| sph.is_boundary[i] <= 0.5).collect();
     for field in injection.fields.clone() {
-        let i = mobile[mobile.len() / 2];
-        let quantity = match field {
+        let i = target(&atoms, &sph);
+        match field {
             Density => {
                 sph.drho_dt[i] = f64::NAN;
-                "density"
+                injection.expect("density", &atoms, i, comm.rank());
             }
             Temperature => {
                 sph.lap_t[i] = f64::INFINITY;
-                "granular temperature"
+                injection.expect("granular temperature", &atoms, i, comm.rank());
             }
-        };
-        injection.messages.push(format!(
-            "non-finite {quantity}: tag={} position={:?} rank={}",
-            atoms.tag[i],
-            atoms.pos[i],
-            comm.rank()
-        ));
+            Force | Velocity => {}
+        }
+    }
+}
+
+fn inject_force(
+    mut atoms: ResMut<Atom>,
+    registry: Res<AtomDataRegistry>,
+    comm: Res<CommResource>,
+    mut injection: ResMut<Injection>,
+) {
+    let sph = registry.expect::<SphAtom>("inject_force");
+    if injection.walls {
+        let local = 0..atoms.nlocal() as usize;
+        for i in local.filter(|&i| sph.is_boundary[i] > 0.5) {
+            atoms.force[i] = [f64::NAN; 3];
+        }
+    }
+    if injection.step == injection.fault_step && injection.fields.contains(&Force) {
+        let i = target(&atoms, &sph);
+        atoms.force[i][1] = f64::NAN;
+        injection.expect("velocity", &atoms, i, comm.rank());
+    }
+}
+
+fn set_up(
+    mut atoms: ResMut<Atom>,
+    registry: Res<AtomDataRegistry>,
+    comm: Res<CommResource>,
+    mut injection: ResMut<Injection>,
+) {
+    let case = CASES.iter().find(|c| c.name == injection.case).unwrap();
+    let faults = (case.faults)(comm.size());
+    injection.fault_step = case.step;
+    injection.ghosts = case.ghosts;
+    injection.walls = case.walls;
+    injection.fields =
+        faults.iter().filter(|(rank, _)| *rank == comm.rank()).map(|(_, field)| *field).collect();
+    if injection.fields.contains(&Velocity) {
+        let i = target(&atoms, &registry.expect::<SphAtom>("set_up"));
+        atoms.vel[i][0] = f64::INFINITY;
+        injection.expect("velocity", &atoms, i, comm.rank());
     }
 }
 
@@ -123,6 +189,8 @@ boundary_z = "fixed"
 newton = false
 skin_fraction = 1.2
 bin_size = 0.0156
+# A particle with a non-finite position has no neighbours after a rebuild.
+every = 1
 [gravity]
 gz = -9.81
 [[sph.materials]]
@@ -159,7 +227,7 @@ dt = 2.5e-5
 fn run_rank(ranks: i32, name: &str, catch: bool, out: &Path) {
     std::thread::spawn(|| {
         std::thread::sleep(TIME_LIMIT);
-        eprintln!("rank does not end");
+        eprintln!("{DEADLOCK}");
         std::process::exit(124);
     });
     let case = CASES.iter().find(|c| c.name == name).unwrap();
@@ -172,19 +240,13 @@ fn run_rank(ranks: i32, name: &str, catch: bool, out: &Path) {
     app.add_plugins(CorePlugins)
         .add_plugins(SphDefaultPlugins)
         .add_plugins(SphGravityPlugin);
-    let faults = (case.faults)(ranks);
-    app.add_resource(Injection { ghosts: case.ghosts, ..Default::default() });
-    app.add_setup_system(
-        move |comm: Res<CommResource>, mut injection: ResMut<Injection>| {
-            let mine = faults.iter().filter(|(rank, _)| *rank == comm.rank());
-            injection.fields = mine.map(|(_, field)| *field).collect();
-        },
-        ScheduleSetupSet::PostSetup,
-    );
+    app.add_resource(Injection { case: name.into(), ..Default::default() });
+    app.add_setup_system(set_up, ScheduleSetupSet::PostSetup);
     app.add_update_system(
         inject.after("sph_conduction").before("sph_integ_rho"),
         ParticleSimScheduleSet::PreForce,
     );
+    app.add_update_system(inject_force.before("sph_freeze"), ParticleSimScheduleSet::PostForce);
     if !catch {
         app.start();
         return;
@@ -224,8 +286,21 @@ struct Report {
     particles: Vec<String>,
 }
 
-/// Runs `case` under `mpirun`, and kills it if it outlives its ranks' own time limit.
+/// Exit status, standard error and reports of `case` under `mpirun`.
+///
+/// `mpirun` itself can hang after its ranks have failed; only then is the case run again.
 fn launch(ranks: i32, case: &str, mode: &str) -> (ExitStatus, String, Vec<Report>) {
+    for _ in 0..3 {
+        if let Some(result) = attempt(ranks, case, mode) {
+            return result;
+        }
+        println!("{case}, {ranks} ranks: mpirun does not end, although no rank hangs");
+    }
+    panic!("{case}, {ranks} ranks: mpirun does not end");
+}
+
+/// One launch; `None` if `mpirun` outlives the time limit of its ranks and had to be killed.
+fn attempt(ranks: i32, case: &str, mode: &str) -> Option<(ExitStatus, String, Vec<Report>)> {
     let out = PathBuf::from(env!("CARGO_TARGET_TMPDIR")).join(format!(
         "mpi_nonfinite_stop_{}_{ranks}_{case}_{mode}",
         std::process::id()
@@ -244,16 +319,17 @@ fn launch(ranks: i32, case: &str, mode: &str) -> (ExitStatus, String, Vec<Report
     let start = Instant::now();
     let status = loop {
         if let Some(status) = child.try_wait().unwrap() {
-            break status;
+            break Some(status);
         }
         if start.elapsed() > TIME_LIMIT + Duration::from_secs(30) {
             child.kill().unwrap();
             child.wait().unwrap();
-            panic!("{case}, {ranks} ranks: mpirun does not end");
+            break None;
         }
         std::thread::sleep(Duration::from_millis(20));
     };
     let stderr = String::from_utf8_lossy(&std::fs::read(&log).unwrap()).into_owned();
+    assert!(!stderr.contains(DEADLOCK), "{case}, {ranks} ranks: {DEADLOCK}\n{stderr}");
     let reports = (0..ranks).filter_map(|rank| {
         let text = std::fs::read_to_string(out.join(format!("rank_{rank}.txt"))).ok()?;
         let mut lines = text.lines().map(String::from);
@@ -266,7 +342,7 @@ fn launch(ranks: i32, case: &str, mode: &str) -> (ExitStatus, String, Vec<Report
     });
     let reports = reports.collect();
     std::fs::remove_dir_all(&out).unwrap();
-    (status, stderr, reports)
+    status.map(|status| (status, stderr, reports))
 }
 
 fn check(case: &Case, ranks: i32, clean: &mut Vec<String>) {
@@ -295,7 +371,7 @@ fn check(case: &Case, ranks: i32, clean: &mut Vec<String>) {
     let expected = &reports[rank as usize].injected[0];
     for report in &reports {
         assert_eq!(&report.message, expected, "{name}, {ranks} ranks");
-        assert_eq!(report.steps, FAULT_STEP, "{name}, {ranks} ranks: stopped at another step");
+        assert_eq!(report.steps, case.step, "{name}, {ranks} ranks: stopped at another step");
     }
 
     let (status, stderr, _) = launch(ranks, name, "exit");

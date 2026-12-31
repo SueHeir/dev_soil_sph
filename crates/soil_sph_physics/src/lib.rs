@@ -13,6 +13,7 @@
 //!         → sph_constitutive_update (p = EOS(ρ); two-branch μ(I) + KT stress; Adami static-wall extrapolation)
 //!         → forward_comm_borders   ★ push fresh ρ, p, σ, T, grad_rho_valid to ghosts
 //! Force  : sph_momentum           (gather: dv/dt = Σ mⱼ(σᵢ/ρᵢ² + σⱼ/ρⱼ² − Πᵢⱼ I)·∇W + boundary repulsion)
+//! PostFinalIntegration: sph_check_velocity (stop on a non-finite velocity; also before a stage's first step)
 //! ```
 //!
 //! ## Discretization notes (SPH primer)
@@ -37,6 +38,11 @@
 //!   (`Kn = λ / h ≥ kn_cutoff` or `ρ ≤ ρ_min`), continuum kinetic theory is
 //!   disabled (`T_g = 0`) because its gradient expansion needs `λ < h`; shear
 //!   production per unit mass, `∝ η_KT/ρ`, would still grow as `1/Φ` there.
+//! - **Non-finite states:** a non-finite density, granular temperature or velocity stops the run
+//!   on every rank. The message names the first bad particle of the lowest failing rank, which can
+//!   be a neighbor of the faulty one if the fault spread within the step, as a non-finite stress
+//!   or pressure does. Positions are not checked: a particle with an infinite position is silently
+//!   removed at a non-periodic side, and one with a NaN position can stay unnoticed.
 //! - **Boundary treatment:** both static frozen boundaries (`is_boundary == 1.0`)
 //!   and driven / 6-DOF moving rigid boundaries (`is_boundary == 2.0`) use Adami
 //!   et al. (2012) Eq. (27) generalized hydrostatic extrapolation with boundary
@@ -61,7 +67,7 @@ use grass_scheduler::prelude::*;
 use serde::Deserialize;
 use soil_core::{
     forward_comm_borders, Atom, AtomDataRegistry, CommResource, Config, Neighbor,
-    ParticleSimScheduleSet, RunConfig, ScheduleSetupSet,
+    ParticleSimScheduleSet, RunConfig, RunState, ScheduleSetupSet,
 };
 
 use soil_sph_atom::{SphAtom, SphAtomPlugin, SphMaterialTable};
@@ -1107,6 +1113,13 @@ pub fn sph_freeze_boundary(
     }
 }
 
+/// Stops the run on every rank if any particle has a non-finite velocity.
+pub fn sph_check_velocity(atoms: Res<Atom>, comm: Res<CommResource>) {
+    let mut local = atoms.vel[..atoms.nlocal() as usize].iter();
+    let bad = local.position(|v| !v.iter().all(|x| x.is_finite()));
+    stop_on_nonfinite(&comm, &atoms, bad, "velocity");
+}
+
 /// Copy the active stage's `[[run]] dt` into `Atom::dt` (the Verlet integrator reads `Atom::dt`,
 /// which otherwise defaults to 1.0 — a catastrophic CFL violation). Mirrors dev_soil_peri's
 /// `set_timestep` / DIRT's `calculate_delta_time`.
@@ -1195,6 +1208,13 @@ impl Plugin for SphPhysicsPlugin {
         .add_update_system(
             sph_freeze_boundary.label("sph_freeze"),
             ParticleSimScheduleSet::PostForce,
+        )
+        // At the end of each step, before a rebuild can separate the particle from its neighbors.
+        .add_update_system(sph_check_velocity, ParticleSimScheduleSet::PostFinalIntegration)
+        // Velocities from the set-up of a stage, before they move a particle out of the domain.
+        .add_update_system(
+            sph_check_velocity.run_if(|run: Res<RunState>| run.cycle_count.last() == Some(&0)),
+            ParticleSimScheduleSet::PreInitialIntegration,
         );
     }
 }

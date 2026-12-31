@@ -31,7 +31,7 @@ poisson = 0.3
 d = 0.5e-3
 "#;
 
-fn run(insert: &str, stages: &[(u32, f64)]) -> App {
+fn build(insert: &str, stages: &[(u32, f64)]) -> App {
     let mut config =
         format!("{HEAD}[[sph.insert]]\nmaterial = \"glass\"\nspacing = 0.005\n{insert}");
     for (steps, dt) in stages {
@@ -44,6 +44,11 @@ fn run(insert: &str, stages: &[(u32, f64)]) -> App {
         output_dir: None,
     });
     app.add_plugins(CorePlugins).add_plugins(SphDefaultPlugins);
+    app
+}
+
+fn run(insert: &str, stages: &[(u32, f64)]) -> App {
+    let mut app = build(insert, stages);
     app.start();
     app
 }
@@ -80,4 +85,20 @@ fn splitting_a_run_into_stages_changes_nothing() {
     assert_eq!(whole.len(), 64);
     assert!(whole.iter().any(|row| row.2 != [0.0; 3]));
     assert_eq!(state(&[(50, 1.0e-6), (50, 1.0e-6)]), whole);
+}
+
+#[test]
+#[should_panic(expected = "non-finite velocity: tag=1 position=[0.10")]
+fn infinite_velocity_from_the_set_up_of_a_later_stage_stops_the_run() {
+    let block = "region_min = [0.10, 0.5, 0.5]\nregion_max = [0.105, 0.505, 0.505]\n";
+    let mut app = build(block, &[(10, 1.0e-4), (10, 1.0e-4)]);
+    app.add_setup_system(
+        |mut atoms: ResMut<Atom>, stage: Res<SchedulerManager>| {
+            if stage.index == 1 {
+                atoms.vel[0][0] = f64::INFINITY;
+            }
+        },
+        ScheduleSetupSet::PostSetup,
+    );
+    app.start();
 }
