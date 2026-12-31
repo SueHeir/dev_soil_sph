@@ -17,7 +17,7 @@ reference band.
 Rest-state max speed is compared to the zero reference with the `1e-2 m/s` pass
 line visible; the hydrostatic panel shows `dp/dz / (-rho g)` against the target,
 external pass band, and regression floor (`0.9800`). Latest regenerated result
-(`Elizabeths-Mac-Mini-2`, `arm64`, `7100d30` physics): PASS (`max speed =
+(`macos-arm64-b`, `arm64`, `7100d30` physics): PASS (`max speed =
 4.735e-15 m/s`, hydrostatic ratio `0.9957`, `p_min = 43.81 Pa`, density spread
 `0.018%`).
 

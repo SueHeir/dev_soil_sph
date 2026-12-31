@@ -20,7 +20,7 @@ python3 examples/ci_validation.py --suite full    # all green gates incl. MPI in
 python3 examples/ci_validation.py --suite all     # includes honest-FAIL column_collapse sweep
 ```
 
-**Latest full verification:** `2026-12-07` on `Elizabeths-Mac-Mini-2`
+**Latest full verification:** `2026-12-07` on `macos-arm64-b`
 (`aarch64-apple-darwin`, `arm64`, `rustc 1.100.1`), `cargo test --release --workspace`
 (33 unit tests passed; 1 doc-test passed, 1 doc-test ignored in `soil_sph_core`),
 `cargo clippy --workspace --all-targets -- -D warnings` (PASS),
@@ -473,14 +473,14 @@ exercising `soil_sph_constitutive::NewtonianFluidParams` WCSPH (Tait EOS `γ = 7
 `c_0 = 35 m/s`, `ρ_0 = 1000 kg/m³`, `μ = 1.002×10⁻³ Pa·s`, interior Marrone
 δ-SPH `δ = 0.1`, Adami hydrostatic wall extrapolation).
 
-### Measured sweep (`Elizabeths-Mac-Mini` / `Elizabeths-Mac-Mini-2`, `aarch64-apple-darwin`)
+### Measured sweep (`macos-arm64-a` / `macos-arm64-b`, `aarch64-apple-darwin`)
 
 | Case | `H1, H2, H3, H4` NRMSE (`≤0.15, 0.12×3`) | `P1` arr. (`0.395±0.10 s`) | `P1` 20 ms peak (`9.85±35% kPa`) | `P1, P3` NRMSE (`≤0.25`) | `ρ_max/ρ_0` (`≤1.05`) | Mass drift (`≤1e-6`) | Verdict |
 |---|---|---:|---:|---|---:|---:|---|
-| `coarse_dx050` (`50 mm`, 4 ranks, `mini-2`, 413 s) | `0.098, 0.065, 0.067, 0.082` ✓ | `0.430 s` ✓ | `15.86 kPa` ✗ | `0.637, 0.418` ✗ | `1.147` ✗ | `5.16%` ✗ | **FAIL** |
-| `medium_dx037` (`36.7 mm`, 6 ranks, `mini-2`, 892 s) | `0.114, 0.069, 0.062, 0.044` ✓ | `0.425 s` ✓ | `16.73 kPa` ✗ | `0.387, 0.282` ✗ | `1.216` ✗ | `12.90%` ✗ | **FAIL** |
-| `fine_dx028` (`27.5 mm`, 6 ranks, `mini-1`, 1540 s) | ran to `t = 3.94 s` (step 17,900/27,273) | — | — | — | `1.152` (3.5 s) | `2.3%` (3.6 s) | **FAIL** (panic) |
-| `negctl_zerog` (`50 mm`, `g_z=0`, 4 ranks, `mini-1`, 159 s) | `0.387, 0.347, 0.229, 0.506` | none | `0.00 kPa` | `0.640, 0.515` | `1.000` | `0.00%` | **PASS (rejected)** |
+| `coarse_dx050` (`50 mm`, 4 ranks, `macos-arm64-b`, 413 s) | `0.098, 0.065, 0.067, 0.082` ✓ | `0.430 s` ✓ | `15.86 kPa` ✗ | `0.637, 0.418` ✗ | `1.147` ✗ | `5.16%` ✗ | **FAIL** |
+| `medium_dx037` (`36.7 mm`, 6 ranks, `macos-arm64-b`, 892 s) | `0.114, 0.069, 0.062, 0.044` ✓ | `0.425 s` ✓ | `16.73 kPa` ✗ | `0.387, 0.282` ✗ | `1.216` ✗ | `12.90%` ✗ | **FAIL** |
+| `fine_dx028` (`27.5 mm`, 6 ranks, `macos-arm64-a`, 1540 s) | ran to `t = 3.94 s` (step 17,900/27,273) | — | — | — | `1.152` (3.5 s) | `2.3%` (3.6 s) | **FAIL** (panic) |
+| `negctl_zerog` (`50 mm`, `g_z=0`, 4 ranks, `macos-arm64-a`, 159 s) | `0.387, 0.347, 0.229, 0.506` | none | `0.00 kPa` | `0.640, 0.515` | `1.000` | `0.00%` | **PASS (rejected)** |
 
 ![SPHERIC Test 2 wave heights H1-H4](bench_spheric_test2/plots/spheric_test2_wave_heights.png)
 
@@ -545,16 +545,16 @@ are excluded from `ci_validation.py` external validation claims:
 
 ## Stack Revalidation Log
 
-- **2026-12-07** (`7100d30` / `0fcd6ba`, `grass` `becbc61e`, `soil` `3c274b68`, hosts `Elizabeths-Mac-Mini-2` and `Elizabeths-Mac-Mini` / `aarch64-apple-darwin`, `rustc 1.100.1`):
+- **2026-12-07** (`7100d30` / `0fcd6ba`, `grass` `becbc61e`, `soil` `3c274b68`, hosts `macos-arm64-b` and `macos-arm64-a` / `aarch64-apple-darwin`, `rustc 1.100.1`):
   - Refreshed validation ledger after Adami boundary extrapolation, interior-only Marrone δ-SPH (`DELTA_SPH = 0.05`, explicit `grad_rho_valid` for `det(B_i) > 0.75`), `AV = (0.08, 0.60)`, static/driven boundary separation, and register Neumaier compensated summation.
   - `cargo test --release --workspace` (33 unit tests passed; 1 doc-test passed, 2 ignored), `cargo clippy --workspace --all-targets -- -D warnings` (PASS), and `RUSTDOCFLAGS="-D warnings" cargo doc --workspace --no-deps` (PASS).
   - Full validation run: **5/6 gates PASS, 1/6 honest FAIL**: `rest_state` (`4.735e-15 m/s`), `hydrostatic_column` (`ratio = 0.9896`, `p_min = +43.98 Pa`, `ρ spread = 0.018%`), `simple_shear_mu_i`, `footpad` (`n = 0.975`, `R² = 0.947`, `rise = 1454.2 Pa`; zero-g rejected), and `column_collapse` MPI 1/2/4-rank invariance (`0.000e+00 m` bit-exact) all PASS; `column_collapse` aspect sweep passes `a=0.5`, `a=2` (`a/b/c`), `a=3`, `a=6`, and `negctl`, leaving only `a=1` height (`0.69 < 0.75`) as an honest FAIL.
-- **2026-12-07** (`grass` `becbc61e`, `soil` `3c274b68`, host `elizabeth-hpc` / `x86_64-unknown-linux-gnu`; fallback via `qsub -q build` while Macs were at disk capacity):
+- **2026-12-07** (`grass` `becbc61e`, `soil` `3c274b68`, host `linux-x86_64` / `x86_64-unknown-linux-gnu`; fallback via `qsub -q build` while Macs were at disk capacity):
   - Updated `soil_sph_atom` insertion to SOIL's transactional `ParticleStore::push_default_local` facade with globally deterministic tags/counts and switched `.nlocal`/`.natoms` field reads to accessor methods.
   - All 31 workspace unit tests and 1 doc-test passed; every validation metric reproduced committed numbers with **zero numerical drift**.
   - Added and passed the `column_collapse` MPI 1/2/4-rank invariance gate (`profile_Linf = 0.000e+00 m`).
   - Re-ran the `defluidization` demo smoke check: `T: 0.0500 -> 6.4361e-8 m²/s²`, `mean rho: 1375 -> 1482.5 kg/m³` (`max rho = 1500.3`), `70%` contact-supported, `bed height: 0.050 -> 0.0439 m`, `max speed: 1.763e-3 m/s` (PASS; still a demo, not an external validation).
-- **2026-12-09** (`main` at `8fdcea4`, sweep host `mini-1` = `Elizabeths-Mac-Mini` / `arm64` Darwin; MPI gate host `mini-1`):
+- **2026-12-09** (`main` at `8fdcea4`, sweep host `macos-arm64-a` = `macos-arm64-a` / `arm64` Darwin; MPI gate host `macos-arm64-a`):
   - Stale-evidence refresh of `column_collapse` only. `sweep.py` exits non-zero: `a=1` height `0.69 < 0.75` **FAIL** (run-out now `1.35`, was recorded `1.45`), `a=2` `config_b` run-out `2.30 < 2.40` **FAIL** (was recorded as `2.50` PASS), `a=6` `7.50 / 1.49` PASS (was recorded `7.10 / 1.48`); `a=0.5`, `config_a`, `config_c`, `a=3`, `negctl` unchanged and PASS. MPI 1/2/4-rank invariance still bit-exact PASS, with `max_speed = 8.118e-2`, `max_t = 5.635e-6` (was recorded `8.126e-2` / `5.609e-6`). No band changed. The 2026-12-07 entry above is superseded for these cases.
 - **2026-12-25** (soil `7316cc8` → `70cf05f`, `grass` unchanged at `3e00781`; `x86_64` Linux):
   - **Why:** the co-rotational stress term had the wrong sign for `L_ab = ∂v_a/∂x_b`; the kinetic viscosity had an extra `1/Φ` and the kinetic conductivity used 75 instead of 150. The soil update removes duplicated ghosts on narrow sub-domains.
@@ -615,10 +615,10 @@ laminar viscosity, and Adami moving-wall boundaries. The flume is quasi-2-D (per
 
 | case (host; `aarch64-apple-darwin` unless noted) | heave A / lag | pitch A / lag | surge drift | mass / rigidity | energy min residual | verdict |
 |---|---|---|---|---|---|---|
-| coarse 25 mm, 4 ranks (`mini-2`, 1286 s) | −2.7 % / −0.03 s ✓ | −30.9 % ✗ / −0.05 s ✓ | −30.5 % ✗ | 0 / 3.9e-16 m ✓ | −1.07 % ✗ | FAIL |
-| medium 16.7 mm, 8 ranks (`mini-1`, 4183 s) | −2.7 % / −0.02 s ✓ | −37.8 % ✗ / −0.02 s ✓ | −24.6 % ✓ | 0 / 3.9e-16 m ✓ | −0.98 % ✓ | FAIL |
-| fine 12.5 mm, 10 ranks (`elizabeth-hpc`, `x86_64-linux`, 5940 s) | −3.8 % / −0.02 s ✓ | −51.0 % ✗ / −0.03 s ✓ | −28.0 % ✗ | 0 / 3.9e-16 m ✓ | −0.85 % ✓ | FAIL |
-| still water 25 mm, 2 ranks (`mini-1`, 2354 s) | 4.2 % of wave response ✓ | 11.9 % ✗ | 3.5 % ✓ | 0 ✓ | — | FAIL |
+| coarse 25 mm, 4 ranks (`macos-arm64-b`, 1286 s) | −2.7 % / −0.03 s ✓ | −30.9 % ✗ / −0.05 s ✓ | −30.5 % ✗ | 0 / 3.9e-16 m ✓ | −1.07 % ✗ | FAIL |
+| medium 16.7 mm, 8 ranks (`macos-arm64-a`, 4183 s) | −2.7 % / −0.02 s ✓ | −37.8 % ✗ / −0.02 s ✓ | −24.6 % ✓ | 0 / 3.9e-16 m ✓ | −0.98 % ✓ | FAIL |
+| fine 12.5 mm, 10 ranks (`linux-x86_64`, `x86_64-linux`, 5940 s) | −3.8 % / −0.02 s ✓ | −51.0 % ✗ / −0.03 s ✓ | −28.0 % ✗ | 0 / 3.9e-16 m ✓ | −0.85 % ✓ | FAIL |
+| still water 25 mm, 2 ranks (`macos-arm64-a`, 2354 s) | 4.2 % of wave response ✓ | 11.9 % ✗ | 3.5 % ✓ | 0 ✓ | — | FAIL |
 
 
 Gauge 1 records an incident wave height of 0.110 / 0.104 / 0.098 m against the 0.10 m target, so the

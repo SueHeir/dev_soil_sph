@@ -162,7 +162,7 @@ An arbitrary closed STL surface is loaded through `field_geom::MeshSdf` and acts
 as a solid wall for SPH particles via a normal penalty law
 `a = max(0, k (r₀ − φ) − γ (v − u_w)·n) n`, with no boundary particles.
 
-| Gate | Reference | Pass band | Measured (`Elizabeths-Mac-Mini` / `-Mini-2`, `arm64`) | Verdict |
+| Gate | Reference | Pass band | Measured (`macos-arm64-a` / `-macos-arm64-b`, `arm64`) | Verdict |
 |---|---|---|---|---|
 | Unit parity (`cargo test --release -p soil_sph_sdf_wall`, 9 tests) | `φ = z` half-space; `v₀/√k`, `π/√k`, exit `+v₀`; rest at `r₀ − g/k`; Galilean piston; icosphere vs analytic sphere sagitta bound | see README table | 9/9 pass (5 repeated runs); icosphere `|Δφ|` 8.873e-4 → 1.412e-5 m for sub 2 → 5, under sagitta bound each level | **PASS** |
 | `plane_bounce` (256 particles, STL floor, 1/2/4 ranks) | `v₀/√k` penetration, exit `+v₀` | `< 5e-3`, `< 1e-6` rel | `1.042e-7`, `1.207e-7` | **PASS** |

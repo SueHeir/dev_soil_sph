@@ -47,16 +47,16 @@ python3 examples/bench_spheric_test2/sweep.py
 python3 examples/bench_spheric_test2/sweep.py --plot-only
 ```
 
-## Results (`Elizabeths-Mac-Mini` & `Elizabeths-Mac-Mini-2`, `aarch64-apple-darwin`)
+## Results (`macos-arm64-a` & `macos-arm64-b`, `aarch64-apple-darwin`)
 
 **Overall verdict: HONEST FAIL** — Free-surface wave heights (`H1–H4`) and arrival timings (`H2`, `H3`, `P1`) **PASS** on both completed resolutions (with `H4` NRMSE converging from `8.2%` to `4.4%`), and the zero-g negative control **PASSES by rejection**, while impact pressures (`P1–P8`), weak-compressibility density bounds, mass conservation, and fine-resolution late-time stability **FAIL** due to unstabilized `Re ~ 10⁶` violent impact without Monaghan artificial viscosity (`AV = 0`) or short-range wall non-penetration repulsion in `soil_sph_physics`'s `Newtonian` branch.
 
 | Case | Resolution / MPI / Host (`arm64`) | Wall | `H1, H2, H3, H4` NRMSE (band `≤0.15, 0.12×3`) | `P1` arr. (`0.395±0.10 s`) | `P1` 20 ms peak (`9.85±35% kPa`) | `P1, P3` NRMSE (`≤0.25`) | `ρ_max/ρ_0` (`≤1.05`) | Mass drift (`≤1e-6`) | Verdict |
 |---|---|---:|---|---:|---:|---|---:|---:|---|
-| `coarse_dx050` | `Δx=50 mm`, 5,500 fluid, 4 ranks (`mini-2`) | `413 s` | `0.098, 0.065, 0.067, 0.082` ✓ | `0.430 s` ✓ | `15.86 kPa` ✗ | `0.637, 0.418` ✗ | `1.147` ✗ | `5.16%` ✗ | **FAIL** |
-| `medium_dx037` | `Δx=36.7 mm`, 13,770 fluid, 6 ranks (`mini-2`) | `892 s` | `0.114, 0.069, 0.062, 0.044` ✓ | `0.425 s` ✓ | `16.73 kPa` ✗ | `0.387, 0.282` ✗ | `1.216` ✗ | `12.90%` ✗ | **FAIL** |
-| `fine_dx028` | `Δx=27.5 mm`, 32,400 fluid, 6 ranks (`mini-1`) | `1540 s` | ran to `t=3.94 s` (step 17,900/27,273), `Ke: 807→407 J` | — | — | — | `1.152` (at 3.5 s) | `2.3%` (at 3.6 s) | **FAIL** (panic at `t=3.94 s`) |
-| `negctl_zerog` | `Δx=50 mm`, `g_z=0`, 4 ranks (`mini-1`) | `159 s` | `0.387, 0.347, 0.229, 0.506` | none | `0.00 kPa` | `0.640, 0.515` | `1.000` | `0.00%` | **PASS (rejected)** |
+| `coarse_dx050` | `Δx=50 mm`, 5,500 fluid, 4 ranks (`macos-arm64-b`) | `413 s` | `0.098, 0.065, 0.067, 0.082` ✓ | `0.430 s` ✓ | `15.86 kPa` ✗ | `0.637, 0.418` ✗ | `1.147` ✗ | `5.16%` ✗ | **FAIL** |
+| `medium_dx037` | `Δx=36.7 mm`, 13,770 fluid, 6 ranks (`macos-arm64-b`) | `892 s` | `0.114, 0.069, 0.062, 0.044` ✓ | `0.425 s` ✓ | `16.73 kPa` ✗ | `0.387, 0.282` ✗ | `1.216` ✗ | `12.90%` ✗ | **FAIL** |
+| `fine_dx028` | `Δx=27.5 mm`, 32,400 fluid, 6 ranks (`macos-arm64-a`) | `1540 s` | ran to `t=3.94 s` (step 17,900/27,273), `Ke: 807→407 J` | — | — | — | `1.152` (at 3.5 s) | `2.3%` (at 3.6 s) | **FAIL** (panic at `t=3.94 s`) |
+| `negctl_zerog` | `Δx=50 mm`, `g_z=0`, 4 ranks (`macos-arm64-a`) | `159 s` | `0.387, 0.347, 0.229, 0.506` | none | `0.00 kPa` | `0.640, 0.515` | `1.000` | `0.00%` | **PASS (rejected)** |
 
 ### Root-Cause Analysis of Honest FAILs
 

@@ -130,7 +130,7 @@ ablation campaign and are kept as written. Current `main` does not reproduce
 all of them: `config_a` now gives `2.30` (FAIL, not `2.50`), `config_b` `2.90` with a corrected set-up, and
 `a=6` gives `7.50` (not `7.10`). See the current sweep result above.
 
-Controlled ablations on `mini-1` and `mini-2` (`aarch64-apple-darwin`)
+Controlled ablations on `macos-arm64-a` and `macos-arm64-b` (`aarch64-apple-darwin`)
 investigated the `0.06 L0` height shortfall at `a=1` (`0.69` vs `[0.75, 1.25]`):
 - **Interior-only Marrone et al. (2011) gradient-consistent δ-SPH (`DELTA_SPH = 0.05`,
   explicit `grad_rho_valid` for `det(B_i) > 0.75`)** using Bonet–Lok renormalized
