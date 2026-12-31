@@ -60,8 +60,8 @@ use grass_scheduler::prelude::*;
 
 use serde::Deserialize;
 use soil_core::{
-    forward_comm_borders, Atom, AtomDataRegistry, Config, Neighbor, ParticleSimScheduleSet,
-    RunConfig, ScheduleSetupSet,
+    forward_comm_borders, Atom, AtomDataRegistry, CommResource, Config, Neighbor,
+    ParticleSimScheduleSet, RunConfig, ScheduleSetupSet,
 };
 
 use soil_sph_atom::{SphAtom, SphAtomPlugin, SphMaterialTable};
@@ -482,21 +482,43 @@ pub fn sph_density_velgrad(
 
 // ── Density integration (PreForce, after pass 1) ─────────────────────────────
 
+/// Stops every rank with one message if any rank passes a `bad` particle; all ranks must call it.
+fn stop_on_nonfinite(comm: &CommResource, atoms: &Atom, bad: Option<usize>, quantity: &str) {
+    // Even empty ranks participate. Only the lowest failing rank supplies the diagnostic.
+    let rank = comm.rank();
+    let candidate = if bad.is_some() { rank } else { comm.size() };
+    let owner = comm.0.all_reduce_min_f64(candidate as f64);
+    if owner == comm.size() as f64 {
+        return;
+    }
+
+    // Particle tags are u32, exactly representable in the f64 reduction.
+    let (tag, pos) = match bad {
+        Some(i) if rank as f64 == owner => (atoms.tag[i], atoms.pos[i]),
+        _ => (0, [0.0; 3]),
+    };
+    let tag = comm.0.all_reduce_sum_f64(f64::from(tag)) as u32;
+    let pos = pos.map(|x| comm.0.all_reduce_sum_f64(x));
+    panic!("non-finite {quantity}: tag={tag} position={pos:?} rank={owner}");
+}
+
 /// Integrate the continuity density for fluid particles:
 /// `ρ_i = max(ρ_min, ρ_i + dρ/dt_i · dt)` (strictly positive floor via
 /// [`SphDiluteGuard`] so rapidly expanding ejecta never cross `ρ ≤ 0`) and
 /// commit the double-buffered `grad_rho`. All rigid boundary particles
 /// (`is_boundary == 1.0` static and `is_boundary == 2.0` driven/moving)
 /// receive hydrostatic-extrapolated density/pressure in
-/// [`sph_boundary_extrapolate`].
+/// [`sph_boundary_extrapolate`]. A non-finite density stops the run on every rank.
 pub fn sph_integrate_density(
     atoms: Res<Atom>,
+    comm: Res<CommResource>,
     registry: Res<AtomDataRegistry>,
     table: Res<SphMaterialTable>,
     guard: Res<SphDiluteGuard>,
 ) {
     let mut sph = registry.expect_mut::<SphAtom>("sph_integrate_density");
     let dt = atoms.dt;
+    let mut bad = None;
     for i in 0..atoms.nlocal() as usize {
         sph.grad_rho[i] = sph.grad_rho_next[i];
         sph.grad_rho_valid[i] = sph.grad_rho_valid_next[i];
@@ -506,12 +528,13 @@ pub fn sph_integrate_density(
         let model = table.model(atoms.atom_type[i] as usize);
         let rho_min = model_density_floor(model, &guard);
         let rho_next = sph.density[i] + sph.drho_dt[i] * dt;
-        sph.density[i] = if rho_next.is_finite() {
-            rho_next.max(rho_min)
-        } else {
-            rho_min
-        };
+        if !rho_next.is_finite() {
+            bad = Some(i);
+            break;
+        }
+        sph.density[i] = rho_next.max(rho_min);
     }
+    stop_on_nonfinite(&comm, &atoms, bad, "density");
 }
 
 // ── Granular-temperature conduction (PreForce gather, before the T update) ───
@@ -595,15 +618,17 @@ pub fn sph_conduction(
 /// (collisional shear production, inelastic Haff cooling, and Brookshaw/Cleary
 /// harmonic-mean conduction). Per-particle; clamps `T ≥ 0` and cuts off
 /// `T = 0` in the dilute ballistic Knudsen regime ([`is_dilute_ballistic`])
-/// where continuum kinetic theory breaks down.
+/// where continuum kinetic theory breaks down. A non-finite `T` stops the run on every rank.
 pub fn sph_temperature_update(
     atoms: Res<Atom>,
+    comm: Res<CommResource>,
     registry: Res<AtomDataRegistry>,
     table: Res<SphMaterialTable>,
     guard: Res<SphDiluteGuard>,
 ) {
     let mut sph = registry.expect_mut::<SphAtom>("sph_temperature_update");
     let dt = atoms.dt;
+    let mut bad = None;
     for i in 0..atoms.nlocal() as usize {
         if is_rigid_boundary(sph.is_boundary[i]) {
             continue;
@@ -623,12 +648,13 @@ pub fn sph_temperature_update(
         let conduction = (2.0 / (3.0 * rho)) * sph.lap_t[i];
         let dt_dt = kt_production_rate(rho, t, &l, mat) + kt_cooling_rate(rho, t, mat) + conduction;
         let t_next = t + dt_dt * dt;
-        sph.temperature[i] = if t_next.is_finite() {
-            t_next.max(0.0)
-        } else {
-            0.0
-        };
+        if !t_next.is_finite() {
+            bad = Some(i);
+            break;
+        }
+        sph.temperature[i] = t_next.max(0.0);
     }
+    stop_on_nonfinite(&comm, &atoms, bad, "granular temperature");
 }
 
 // ── Constitutive update (PreForce, after integration) ────────────────────────
@@ -1290,10 +1316,30 @@ mod tests {
 
     #[test]
     fn sph_integrate_density_enforces_strict_positivity_and_skips_driven_boundaries() {
+        let app = run_density_step(0.0);
+        let mat = MaterialParams::glass_beads_v0();
+        let rho_min = density_floor(&mat, &SphDiluteGuard::default());
+        let reg = app.get_resource_ref::<AtomDataRegistry>().unwrap();
+        let sph = reg.expect::<SphAtom>("test_check");
+        assert_eq!(sph.density[0].to_bits(), rho_min.to_bits());
+        assert_eq!(sph.density[1], mat.rho_c);
+        assert_eq!(sph.density[2], mat.rho_c, "driven boundary must skip continuity integration");
+    }
+
+    #[test]
+    #[should_panic(expected = "non-finite density: tag=73 position=[1.25, -2.0, 3.5]")]
+    fn nonfinite_density_stops_on_nan_drho_dt() {
+        run_density_step(f64::NAN);
+    }
+
+    fn run_density_step(drho_dt: f64) -> App {
         let mut app = App::new();
         let mut atom = Atom::new();
         atom.dt = 1.0e-3;
         app.add_resource(atom);
+        app.add_resource(CommResource(Box::new(
+            soil_core::SingleProcessComm::new(),
+        )));
         app.add_resource(AtomDataRegistry::new());
         soil_core::register_atom_data!(&mut app, SphAtom::new());
 
@@ -1301,11 +1347,10 @@ mod tests {
         let mat = MaterialParams::glass_beads_v0();
         table.add("glass", mat);
         let guard = SphDiluteGuard::default();
-        let rho_min = density_floor(&mat, &guard);
 
         // Push 3 particles:
         // 0: fluid under violent expansion (would go strongly negative without floor)
-        // 1: fluid with NaN drho_dt (must clamp safely to rho_min)
+        // 1: fluid with the supplied density rate
         // 2: driven moving rigid boundary (is_boundary = 2.0, must be skipped)
         {
             let registry = app.get_resource_ref::<AtomDataRegistry>().unwrap();
@@ -1316,6 +1361,8 @@ mod tests {
             for _ in 0..3 {
                 store.push_default_local(3).unwrap();
             }
+            atom.tag[1] = 73;
+            atom.pos[1] = [1.25, -2.0, 3.5];
             let mut sph = registry.expect_mut::<SphAtom>("test_setup");
             for i in 0..3 {
                 sph.density[i] = mat.rho_c;
@@ -1326,7 +1373,7 @@ mod tests {
             sph.drho_dt[0] = -1.0e9;
 
             sph.is_boundary[1] = 0.0;
-            sph.drho_dt[1] = f64::NAN;
+            sph.drho_dt[1] = drho_dt;
 
             sph.is_boundary[2] = 2.0;
             sph.drho_dt[2] = -1.0e9;
@@ -1337,20 +1384,44 @@ mod tests {
         app.add_update_system(sph_integrate_density, ParticleSimScheduleSet::PreForce);
         app.organize_systems();
         app.run();
-
-        let reg = app.get_resource_ref::<AtomDataRegistry>().unwrap();
-        let sph = reg.expect::<SphAtom>("test_check");
-        assert_eq!(sph.density[0], rho_min);
-        assert_eq!(sph.density[1], rho_min);
-        assert_eq!(sph.density[2], mat.rho_c, "driven boundary must skip continuity integration");
+        app
     }
 
     #[test]
     fn sph_temperature_update_cuts_off_ballistic_ejecta_and_preserves_dense_gas() {
+        let app = run_temperature_step(0.0);
+        let reg = app.get_resource_ref::<AtomDataRegistry>().unwrap();
+        let sph = reg.expect::<SphAtom>("test_check");
+        assert_eq!(sph.temperature[0], 0.0, "ballistic ejecta T_g must be cut off to 0");
+        assert!(
+            sph.temperature[1] > 0.0 && sph.temperature[1] < 0.01,
+            "dense gas must cool smoothly: got {}",
+            sph.temperature[1]
+        );
+    }
+
+    #[test]
+    fn finite_negative_temperature_clamps_to_zero() {
+        let app = run_temperature_step(-1.0e9);
+        let reg = app.get_resource_ref::<AtomDataRegistry>().unwrap();
+        let sph = reg.expect::<SphAtom>("test_check");
+        assert_eq!(sph.temperature[1].to_bits(), 0.0_f64.to_bits());
+    }
+
+    #[test]
+    #[should_panic(expected = "non-finite granular temperature: tag=73 position=[1.25, -2.0, 3.5]")]
+    fn nonfinite_temperature_stops_on_infinite_lap_t() {
+        run_temperature_step(f64::INFINITY);
+    }
+
+    fn run_temperature_step(lap_t: f64) -> App {
         let mut app = App::new();
         let mut atom = Atom::new();
         atom.dt = 1.0e-5;
         app.add_resource(atom);
+        app.add_resource(CommResource(Box::new(
+            soil_core::SingleProcessComm::new(),
+        )));
         app.add_resource(AtomDataRegistry::new());
         soil_core::register_atom_data!(&mut app, SphAtom::new());
 
@@ -1368,6 +1439,8 @@ mod tests {
             for _ in 0..2 {
                 store.push_default_local(2).unwrap();
             }
+            atom.tag[1] = 73;
+            atom.pos[1] = [1.25, -2.0, 3.5];
             let mut sph = registry.expect_mut::<SphAtom>("test_setup");
             // 0: dilute ballistic ejecta with huge shear and lap_t -> must cut off to T = 0.
             sph.density[0] = density_floor(&mat, &guard);
@@ -1382,7 +1455,7 @@ mod tests {
             sph.h[1] = 0.0065;
             sph.temperature[1] = 0.01;
             sph.velgrad[1] = [0.0; 9];
-            sph.lap_t[1] = 0.0;
+            sph.lap_t[1] = lap_t;
             sph.is_boundary[1] = 0.0;
         }
 
@@ -1391,15 +1464,7 @@ mod tests {
         app.add_update_system(sph_temperature_update, ParticleSimScheduleSet::PreForce);
         app.organize_systems();
         app.run();
-
-        let reg = app.get_resource_ref::<AtomDataRegistry>().unwrap();
-        let sph = reg.expect::<SphAtom>("test_check");
-        assert_eq!(sph.temperature[0], 0.0, "ballistic ejecta T_g must be cut off to 0");
-        assert!(
-            sph.temperature[1] > 0.0 && sph.temperature[1] < 0.01,
-            "dense gas must cool smoothly: got {}",
-            sph.temperature[1]
-        );
+        app
     }
 
     #[test]
