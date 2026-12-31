@@ -42,3 +42,8 @@ required-features = ["mpi_backend"]
 name = "mpi_nonfinite_stop"
 harness = false
 required-features = ["mpi_backend"]
+
+[[test]]
+name = "mpi_periodic_torque"
+harness = false
+required-features = ["mpi_backend"]

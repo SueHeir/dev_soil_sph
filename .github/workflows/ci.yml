@@ -87,6 +87,10 @@ jobs:
         working-directory: dev_soil_sph
         run: cargo test -p soil_sph_core --features mpi_backend --test mpi_nonfinite_stop
 
+      - name: Torque of a rigid body across a periodic side on 1, 2 and 4 ranks
+        working-directory: dev_soil_sph
+        run: cargo test -p soil_sph_core --features mpi_backend --test mpi_periodic_torque
+
       - name: No machine names in records
         working-directory: dev_soil_sph
         run: python3 examples/test_machine_name.py

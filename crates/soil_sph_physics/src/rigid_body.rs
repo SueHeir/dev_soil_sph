@@ -39,7 +39,7 @@
 
 use grass_app::prelude::*;
 use grass_scheduler::prelude::*;
-use soil_core::{Atom, AtomDataRegistry, CommResource, ParticleSimScheduleSet};
+use soil_core::{Atom, AtomDataRegistry, CommResource, Domain, ParticleSimScheduleSet};
 use soil_sph_atom::SphAtom;
 
 use crate::{neumaier_add, SphGravity};
@@ -679,6 +679,7 @@ pub fn sph_rigid_body_initial_integrate(
 /// compensated summation + MPI `all_reduce_sum_f64`), add gravity and external
 /// loads, and update instantaneous `(A, α)`.
 pub fn sph_rigid_body_accumulate_forces(
+    domain: Res<Domain>,
     atoms: Res<Atom>,
     registry: Res<AtomDataRegistry>,
     comm: Res<CommResource>,
@@ -691,6 +692,9 @@ pub fn sph_rigid_body_accumulate_forces(
     }
     let sph = registry.expect::<SphAtom>("sph_rigid_body_accumulate_forces");
     let nlocal = atoms.nlocal() as usize;
+
+    let periodic = domain.periodic_flags();
+    let any_periodic = periodic.iter().any(|&p| p);
 
     // Small stack-like Vecs sized to number of rigid bodies (typically 1–16).
     let mut f_sum = vec![[0.0f64; 3]; nb];
@@ -708,12 +712,26 @@ pub fn sph_rigid_body_accumulate_forces(
             continue;
         }
         let fi = atoms.force[i];
-        let com = rigid_bodies.bodies[idx].pos;
-        let r = [
+        let body = &rigid_bodies.bodies[idx];
+        let com = body.pos;
+        let mut r = [
             atoms.pos[i][0] - com[0],
             atoms.pos[i][1] - com[1],
             atoms.pos[i][2] - com[2],
         ];
+        if any_periodic {
+            // A wide body's correct image can be more than half a box from its COM.
+            let expected = body.point_world_pos(sph.rigid_body_offset[i]);
+            for d in 0..3 {
+                if periodic[d] {
+                    let length = domain.size[d];
+                    let images = ((expected[d] - atoms.pos[i][d]) / length).round();
+                    if images != 0.0 {
+                        r[d] = (atoms.pos[i][d] + images * length) - com[d];
+                    }
+                }
+            }
+        }
         let tau = vec3_cross(r, fi);
         for d in 0..3 {
             neumaier_add(&mut f_sum[idx][d], &mut f_comp[idx][d], fi[d]);
