@@ -20,8 +20,10 @@
 //! - **Difference vs. symmetric forms:** continuity (`dρ/dt`) and velocity
 //!   gradient (`L = ∇v`) use the difference form `(v_j − v_i) ⊗ ∇W_ij`, which
 //!   vanishes identically for constant fields; momentum uses the symmetric form
-//!   `m_j (σ_i/ρ_i² + σ_j/ρ_j²) · ∇W_ij` so pairwise forces are antisymmetric
-//!   and linear/angular momentum are conserved.
+//!   `m_j (σ_i/ρ_i² + σ_j/ρ_j²) · ∇W_ij`. Each gather uses the owner's smoothing
+//!   length and material model, so setup requires one of each across all particles.
+//!   With reciprocal neighbors, equal and opposite internal forces conserve linear
+//!   momentum. Shear forces need not be central, so angular momentum is not guaranteed.
 //! - **Gather formulation:** uses the **full neighbor list** (`[neighbor] newton = false`):
 //!   each owner `i` sums over all its neighbors `j` (local or ghost) using
 //!   allocation-free register Neumaier compensated summation and writes only `i`,
@@ -1120,6 +1122,34 @@ pub fn sph_check_velocity(atoms: Res<Atom>, comm: Res<CommResource>) {
     stop_on_nonfinite(&comm, &atoms, bad, "velocity");
 }
 
+/// Require the same kernel length and material on both sides of every SPH pair.
+fn sph_check_pair_setup(atoms: Res<Atom>, registry: Res<AtomDataRegistry>, comm: Res<CommResource>) {
+    let sph = registry.expect::<SphAtom>("sph_check_pair_setup");
+    let n = atoms.nlocal() as usize;
+
+    // Choose a reference from the first owned particle on each nonempty rank.
+    // Empty ranks supply no candidate but must take part in both reductions.
+    let local_h = &sph.h[..n];
+    let h = comm
+        .0
+        .all_reduce_min_f64(local_h.first().copied().unwrap_or(f64::INFINITY));
+    let mixed_h = local_h.iter().any(|&value| value != h);
+    assert!(
+        comm.0.all_reduce_sum_f64(f64::from(mixed_h)) == 0.0,
+        "SPH setup: mixed smoothing lengths are unsupported; use one h"
+    );
+
+    let types = &atoms.atom_type[..n];
+    let material = comm
+        .0
+        .all_reduce_min_f64(types.first().map_or(f64::INFINITY, |&id| id as f64));
+    let mixed_material = types.iter().any(|&id| id as f64 != material);
+    assert!(
+        comm.0.all_reduce_sum_f64(f64::from(mixed_material)) == 0.0,
+        "SPH setup: mixed material models are unsupported"
+    );
+}
+
 /// Copy the active stage's `[[run]] dt` into `Atom::dt` (the Verlet integrator reads `Atom::dt`,
 /// which otherwise defaults to 1.0 — a catastrophic CFL violation). Mirrors dev_soil_peri's
 /// `set_timestep` / DIRT's `calculate_delta_time`.
@@ -1151,6 +1181,7 @@ impl Plugin for SphPhysicsPlugin {
     }
 
     fn build(&self, app: &mut App) {
+        app.add_setup_system(sph_check_pair_setup, ScheduleSetupSet::PostSetup);
         app.add_setup_system(sph_set_timestep, ScheduleSetupSet::PostSetup);
         app.add_resource(SphPlateForce::default());
         if app.get_resource_ref::<SphGravity>().is_none() {

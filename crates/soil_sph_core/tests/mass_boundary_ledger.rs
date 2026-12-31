@@ -200,6 +200,7 @@ material = "water"
 region_min = [0.0, 0.0, 0.03125]
 region_max = [0.0625, 0.03125, 0.046875]
 spacing = 0.0078125
+h_factor = 2.6
 rest_density = 1001.0
 "#,
         Inventory::block([4, 2, 2], 1.0 / 64.0, 1000.0).plus(Inventory::block(

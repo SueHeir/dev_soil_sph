@@ -64,7 +64,9 @@ dt = 0.0001
         filename: String::new(),
         output_dir: None,
     });
-    app.add_plugins(CorePlugins).add_plugins(SphDefaultPlugins);
+    app.add_plugins(CorePlugins)
+        .add_plugins(SphAtomPlugin)
+        .add_plugins(SphAtomInsertPlugin);
     app.start();
     app
 }

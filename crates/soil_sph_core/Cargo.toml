@@ -47,3 +47,8 @@ required-features = ["mpi_backend"]
 name = "mpi_periodic_torque"
 harness = false
 required-features = ["mpi_backend"]
+
+[[test]]
+name = "mpi_pair_setup"
+harness = false
+required-features = ["mpi_backend"]
