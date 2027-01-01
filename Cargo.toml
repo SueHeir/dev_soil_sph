@@ -18,14 +18,14 @@ license = "MIT OR Apache-2.0"
 repository = "https://github.com/SueHeir/dev_soil_sph"
 
 [workspace.dependencies]
-soil_core = { git = "https://github.com/SueHeir/soil.git", rev = "b07b3dd4b9bdb8c1394e6f1e5048654dcce4f197", version = "0.1.5", default-features = false, features = ["precision-double"] }
-soil_deform = { git = "https://github.com/SueHeir/soil.git", rev = "b07b3dd4b9bdb8c1394e6f1e5048654dcce4f197", version = "0.1.5" }
-soil_derive = { git = "https://github.com/SueHeir/soil.git", rev = "b07b3dd4b9bdb8c1394e6f1e5048654dcce4f197", version = "0.1.5" }
-soil_print = { git = "https://github.com/SueHeir/soil.git", rev = "b07b3dd4b9bdb8c1394e6f1e5048654dcce4f197", version = "0.1.5" }
-soil_verlet = { git = "https://github.com/SueHeir/soil.git", rev = "b07b3dd4b9bdb8c1394e6f1e5048654dcce4f197", version = "0.1.5" }
-grass_app = { git = "https://github.com/SueHeir/grass.git", rev = "3e00781a357a0793c17dcadc61d418b4c849785e", version = "0.1.2" }
-grass_derive = { git = "https://github.com/SueHeir/grass.git", rev = "3e00781a357a0793c17dcadc61d418b4c849785e", version = "0.1.2" }
-grass_scheduler = { git = "https://github.com/SueHeir/grass.git", rev = "3e00781a357a0793c17dcadc61d418b4c849785e", version = "0.1.2" }
+soil_core = { git = "https://github.com/SueHeir/soil.git", rev = "7ce42c564eeb315ddb4abd98dc9768b2e7d30c20", version = "0.1.5", default-features = false, features = ["precision-double"] }
+soil_deform = { git = "https://github.com/SueHeir/soil.git", rev = "7ce42c564eeb315ddb4abd98dc9768b2e7d30c20", version = "0.1.5" }
+soil_derive = { git = "https://github.com/SueHeir/soil.git", rev = "7ce42c564eeb315ddb4abd98dc9768b2e7d30c20", version = "0.1.5" }
+soil_print = { git = "https://github.com/SueHeir/soil.git", rev = "7ce42c564eeb315ddb4abd98dc9768b2e7d30c20", version = "0.1.5" }
+soil_verlet = { git = "https://github.com/SueHeir/soil.git", rev = "7ce42c564eeb315ddb4abd98dc9768b2e7d30c20", version = "0.1.5" }
+grass_app = { git = "https://github.com/SueHeir/grass.git", rev = "ecd8dac41dda228f98b0930ad24347c30cf6a7d5", version = "0.1.2" }
+grass_derive = { git = "https://github.com/SueHeir/grass.git", rev = "ecd8dac41dda228f98b0930ad24347c30cf6a7d5", version = "0.1.2" }
+grass_scheduler = { git = "https://github.com/SueHeir/grass.git", rev = "ecd8dac41dda228f98b0930ad24347c30cf6a7d5", version = "0.1.2" }
 soil_sph_constitutive = { path = "crates/soil_sph_constitutive", version = "0.1.0" }
 soil_sph_kernel = { path = "crates/soil_sph_kernel", version = "0.1.0" }
 soil_sph_atom = { path = "crates/soil_sph_atom", version = "0.1.0" }
@@ -33,7 +33,7 @@ soil_sph_physics = { path = "crates/soil_sph_physics", version = "0.1.0" }
 soil_sph_core = { path = "crates/soil_sph_core", version = "0.1.0" }
 soil_sph_sdf_wall = { path = "crates/soil_sph_sdf_wall", version = "0.1.0" }
 # Pure-Rust STL loader + BVH signed-distance field (zero external deps) from FIELD.
-field_geom = { git = "https://github.com/SueHeir/field.git", rev = "0a022ffdfb4f5a26e288a94ca5c51cea05eff182", version = "0.1.0" }
+field_geom = { git = "https://github.com/SueHeir/field.git", rev = "0a4681a8d751316e66a6da1260246f599b74ac95", version = "0.1.0" }
 serde = { version = "1", features = ["derive"] }
 
 [features]
